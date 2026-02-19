@@ -113,6 +113,16 @@ class iso _TestCreation is UnitTest
     bs = try BitMap.from_string("0b11111111000000001111111100000000")? else BitMap end
     h.assert_false(bs.is_empty())
 
+    h.log("Create BitMap with inverted bounds (high < low)")
+    bs = BitMap(100, 50)
+    // Constructor corrects high to max(high, low), yielding an empty bitmap
+    h.assert_true(bs.is_empty())
+    h.assert_true(bs.size() == 0)
+    // The bitmap should still be usable
+    bs.set(200)
+    h.assert_false(bs.is_empty())
+    h.assert_true(bs(200))
+
 
 class iso _TestMisc is UnitTest
   """
@@ -125,8 +135,10 @@ class iso _TestMisc is UnitTest
 
   fun apply(h: TestHelper) =>
     let rand = Rand(Time.millis())
-    let low = rand.u16().usize() + 12345
-    let high = rand.u16().usize() + 56789
+    let r1 = rand.u16().usize()
+    let r2 = rand.u16().usize()
+    let low = r1.min(r2)
+    let high = r1.max(r2) + 1  // +1 so low < high always
     let capacity = high - low
     h.log("Compact large (" + capacity.string() + ") empty open BitMap on interval [" +
           low.string() + ", " + high.string() + ")")

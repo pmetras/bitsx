@@ -62,3 +62,11 @@ primitive _Bits
     restructured?
     """
     1 << 12
+
+  fun bitrle_max_runs(): USize =>
+    """
+    Maximum number of runs for a `_BitRLE` container before it should be
+    converted to a `_BitRange`. At 4 bytes per run, 2047 runs = 8188 bytes,
+    just under the 8192-byte bitmap threshold.
+    """
+    2047

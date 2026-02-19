@@ -50,16 +50,15 @@ class BitMap is Stringable
     only indicators of the intent range of bits that can be used to optimize
     storage allocation.
 
-    Of course `high >= low`. If that's not the case an error message is printed
-    in debug mode and a fatal error is raised.
+    Of course `high >= low`. If that's not the case a warning is printed in
+    debug mode and `high` is corrected to `low`, producing an empty `BitMap`.
     """
     let width = U64(0).bitwidth().usize()
     try
       Assert(high >= low,
             "[BitMap.create] Higher bound (" + high.string() +
             ") of range can't be lower than lower bound (" + low.string() +
-            "). It will be set to " + low.string(),
-            true)?
+            "). It will be set to " + low.string())?
     end
     _low = low
     _high = high.max(low)   // We correct default minimum value...
@@ -805,7 +804,7 @@ class BitMap is Stringable
   // TODO: Is the result of the not in place operations a `BitMap^` instead of
   // `BitMap`?
 
-  fun ref and_in_place(that: BitMap): BitMap =>
+  fun ref and_in_place(that: BitMap box): BitMap =>
     """
     Perform the logical `and` operation between the current `BitMap` and the
     given `that`, doing the intersection of the two sets. Note that the current
@@ -841,7 +840,7 @@ class BitMap is Stringable
 
 
 
-  fun op_and(that: BitMap): BitMap =>
+  fun op_and(that: BitMap box): BitMap =>
     """
     Return a new `BitMap` containing the bits present in both sets, doing the
     intersection of the two sets. Contrarily to `and_in_place`, the current
@@ -852,7 +851,7 @@ class BitMap is Stringable
     let result = clone()
     result.and_in_place(that)
 
-  fun ref or_in_place(that: BitMap): BitMap =>
+  fun ref or_in_place(that: BitMap box): BitMap =>
     """
     Perform the logical `or` operation between the current `BitMap` and the
     given `that`, doing the union of the two sets. Note that the current
@@ -870,7 +869,7 @@ class BitMap is Stringable
     end
     this
 
-  fun op_or(that: BitMap): BitMap =>
+  fun op_or(that: BitMap box): BitMap =>
     """
     Return a new `BitMap` whose elements are the union of `this` and `that`, that
     is a set whose elements are in `this` or `that` sets. Contrarily to
@@ -881,7 +880,7 @@ class BitMap is Stringable
     let result = clone()
     result.or_in_place(that)
 
-  fun ref xor_in_place(that: BitMap): BitMap =>
+  fun ref xor_in_place(that: BitMap box): BitMap =>
     """
     Perform the logical `xor` operation between the current `BitMap` and the
     given `that`, building the symetric remainder of the two sets (the elements
@@ -901,7 +900,7 @@ class BitMap is Stringable
     this
 
 
-  fun op_xor(that: BitMap): BitMap =>
+  fun op_xor(that: BitMap box): BitMap =>
     """
     Return a new `BitMap` whose elements are the logical xor of `this` and `that`.
     It means that a bit is included in the result only if it is set in `this` or
@@ -913,7 +912,7 @@ class BitMap is Stringable
     let result = clone()
     result.xor_in_place(that)
 
-  fun ref and_not_in_place(that: BitMap): BitMap =>
+  fun ref and_not_in_place(that: BitMap box): BitMap =>
     """
     Perform the logical `and` operation between this `BitMap` and the complement
     of `that`. It selects every bit in the first set that is not in the second
@@ -943,7 +942,7 @@ class BitMap is Stringable
     end
     this
 
-  fun and_not(that: BitMap): BitMap =>
+  fun and_not(that: BitMap box): BitMap =>
     """
     Perform the logical `and` operation between this `BitMap` and the complement
     of `that`. It selects every bit in the first set that is not in the second
@@ -978,7 +977,7 @@ class BitMap is Stringable
     end
     card
 
-  fun intersects(that: BitMap): Bool =>
+  fun intersects(that: BitMap box): Bool =>
     """
     Determines if the intersection of `that` with the current object is empty
     or not. Returns `true` if `this` and `that` have common bits (at least one).
@@ -993,7 +992,7 @@ class BitMap is Stringable
     end
     false
 
-  fun contains(that: BitMap): Bool =>
+  fun contains(that: BitMap box): Bool =>
     """
     Returns `true` if all the bits of `that` `BitMap` are included in the current
     `BitMap`, `false` otherwise. By definition, the empty set is contained in

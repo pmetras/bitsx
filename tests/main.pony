@@ -11,3 +11,5 @@ actor Main is TestList
   fun tag tests(test: PonyTest) =>
     BitMapTests.tests(test)
     PrivateBitSetTests.tests(test)
+    PrivateBitRLETests.tests(test)
+    ArtTreeTests.tests(test)

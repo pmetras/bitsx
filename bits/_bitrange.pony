@@ -140,6 +140,112 @@ class _BitRange
     """
     _bits.flip_range_in_place(from, to)
 
+  // - Container-level set algebra -----------------------------------------------
+
+  fun op_or(that: _Container box): _Container =>
+    """
+    Union of this container with `that`.
+    """
+    let bm = _clone_bitmap()
+    match that
+    | let ba: _BitArray box => bm.or_in_place(ba._to_bitmap())
+    | let br: _BitRange box => bm.or_in_place(br._get_bitmap())
+    | let rle: _BitRLE box => bm.or_in_place(rle._to_bitmap())
+    end
+    _wrap_bitmap(_base, bm)
+
+  fun op_and(that: _Container box): _Container =>
+    """
+    Intersection of this container with `that`.
+    """
+    let bm = _clone_bitmap()
+    match that
+    | let ba: _BitArray box => bm.and_in_place(ba._to_bitmap())
+    | let br: _BitRange box => bm.and_in_place(br._get_bitmap())
+    | let rle: _BitRLE box => bm.and_in_place(rle._to_bitmap())
+    end
+    _wrap_bitmap(_base, bm)
+
+  fun op_xor(that: _Container box): _Container =>
+    """
+    Symmetric difference of this container with `that`.
+    """
+    let bm = _clone_bitmap()
+    match that
+    | let ba: _BitArray box => bm.xor_in_place(ba._to_bitmap())
+    | let br: _BitRange box => bm.xor_in_place(br._get_bitmap())
+    | let rle: _BitRLE box => bm.xor_in_place(rle._to_bitmap())
+    end
+    _wrap_bitmap(_base, bm)
+
+  fun op_and_not(that: _Container box): _Container =>
+    """
+    Subtraction: elements in this but not in `that`.
+    """
+    let bm = _clone_bitmap()
+    match that
+    | let ba: _BitArray box => bm.and_not_in_place(ba._to_bitmap())
+    | let br: _BitRange box => bm.and_not_in_place(br._get_bitmap())
+    | let rle: _BitRLE box => bm.and_not_in_place(rle._to_bitmap())
+    end
+    _wrap_bitmap(_base, bm)
+
+  fun _clone_bitmap(): BitMap ref^ =>
+    """
+    Create a mutable clone of the underlying bitmap for set algebra operations.
+    """
+    let low = _Bits.get_index(_base, 0)
+    let high = _Bits.get_index(_base + 1, 0)
+    let bm = BitMap.create(low, high)
+    var i: USize = 0
+    while i < _bits._size() do
+      bm._set_item(i, _bits._get_item(i))
+      i = i + 1
+    end
+    bm
+
+  fun _wrap_bitmap(base: USize, bm: BitMap ref): _Container =>
+    """
+    Wrap a `BitMap` result in the appropriate container type based on
+    cardinality.
+    """
+    let card = bm.cardinality()
+    if card < _Bits.bitarray_max_capacity() then
+      let result = _BitArray.create(base)
+      for k in bm.keys() do
+        result.set(k)
+      end
+      result
+    else
+      let br = _BitRange.create(base)
+      var i: USize = 0
+      while i < bm._size() do
+        br._bits._set_item(i, bm._get_item(i))
+        i = i + 1
+      end
+      br
+    end
+
+  fun clone(): _BitRange ref^ =>
+    """
+    Create a deep copy of this `_BitRange` with the same base and bitmap.
+    """
+    let twin = _BitRange.create(_base)
+    // Copy all U64 words from the source bitmap into the twin
+    var i: USize = 0
+    while i < _bits._size() do
+      twin._bits._set_item(i, _bits._get_item(i))
+      i = i + 1
+    end
+    twin
+
+  fun _get_bitmap(): this->BitMap =>
+    """
+    Package-private accessor for the underlying `BitMap`. Used by container-level
+    set algebra operations.
+    """
+    _bits
+
   fun keys(): Iterator[USize] =>
     """
     Iterates over all bits set in the `_BitRange`.

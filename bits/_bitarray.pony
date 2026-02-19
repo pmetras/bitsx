@@ -1,6 +1,7 @@
 use "debug"
 
 use "../stdlib/algorithms"
+use "../stdlib/collections"
 use "../stdlib/assert"
 
 class ref _BitArray
@@ -298,6 +299,271 @@ class ref _BitArray
     _bits.clear()
     for v in result.values() do
       _bits.push(v)
+    end
+
+  fun clone(): _BitArray ref^ =>
+    """
+    Create a deep copy of this `_BitArray` with the same base and bits.
+    """
+    let twin = _BitArray.create(_base)
+    for v in _bits.values() do
+      twin._bits.push(v)
+    end
+    twin
+
+  fun _to_bitmap(): BitMap ref^ =>
+    """
+    Convert this sparse `_BitArray` to a dense `BitMap` covering the same
+    interval `[2^16 * _base, 2^16 * (_base + 1))`.
+    """
+    let low = _Bits.get_index(_base, 0)
+    let high = _Bits.get_index(_base + 1, 0)
+    let bm = BitMap.create(low, high)
+    for rel in _bits.values() do
+      bm.set(_Bits.get_index(_base, rel))
+    end
+    bm
+
+  // - Container-level set algebra -----------------------------------------------
+
+  fun op_or(that: _Container box): _Container =>
+    """
+    Union of this container with `that`. Returns the merged container, choosing
+    `_BitArray` or `_BitRange` based on result cardinality.
+    """
+    match that
+    | let ba: _BitArray box =>
+      // Merge two sorted U16 arrays (union)
+      let result = _BitArray.create(_base)
+      var i: USize = 0
+      var j: USize = 0
+      while (i < _bits.size()) and (j < ba._bits.size()) do
+        try
+          let a = _bits(i)?
+          let b = ba._bits(j)?
+          if a < b then
+            result._bits.push(a)
+            i = i + 1
+          elseif a > b then
+            result._bits.push(b)
+            j = j + 1
+          else
+            result._bits.push(a)
+            i = i + 1
+            j = j + 1
+          end
+        end
+      end
+      while i < _bits.size() do
+        try
+          result._bits.push(_bits(i)?)
+          end
+          i = i + 1
+      end
+      while j < ba._bits.size() do
+        try
+          result._bits.push(ba._bits(j)?)
+        end
+        j = j + 1
+      end
+      if result._bits.size() >= _Bits.bitarray_max_capacity() then
+        _result_as_bitrange(result)
+      else
+        result
+      end
+    | let br: _BitRange box =>
+      let bm = _to_bitmap()
+      bm.or_in_place(br._get_bitmap())
+      _wrap_bitmap(bm)
+    | let rle: _BitRLE box =>
+      let bm = _to_bitmap()
+      bm.or_in_place(rle._to_bitmap())
+      _wrap_bitmap(bm)
+    end
+
+  fun op_and(that: _Container box): _Container =>
+    """
+    Intersection of this container with `that`. Returns the merged container.
+    """
+    match that
+    | let ba: _BitArray box =>
+      // Intersect two sorted U16 arrays
+      let result = _BitArray.create(_base)
+      var i: USize = 0
+      var j: USize = 0
+      while (i < _bits.size()) and (j < ba._bits.size()) do
+        try
+          let a = _bits(i)?
+          let b = ba._bits(j)?
+          if a < b then
+            i = i + 1
+          elseif a > b then
+            j = j + 1
+          else
+            result._bits.push(a)
+            i = i + 1
+            j = j + 1
+          end
+        end
+      end
+      result
+    | let br: _BitRange box =>
+      // Filter: keep only entries present in the bitmap
+      let result = _BitArray.create(_base)
+      for rel in _bits.values() do
+        let abs_idx = _Bits.get_index(_base, rel)
+        if br(abs_idx) then
+          result._bits.push(rel)
+        end
+      end
+      result
+    | let rle: _BitRLE box =>
+      // Filter: keep only entries present in the RLE
+      let result = _BitArray.create(_base)
+      for rel in _bits.values() do
+        let abs_idx = _Bits.get_index(_base, rel)
+        if rle(abs_idx) then
+          result._bits.push(rel)
+        end
+      end
+      result
+    end
+
+  fun op_xor(that: _Container box): _Container =>
+    """
+    Symmetric difference of this container with `that`.
+    """
+    match that
+    | let ba: _BitArray box =>
+      // Symmetric difference of two sorted U16 arrays
+      let result = _BitArray.create(_base)
+      var i: USize = 0
+      var j: USize = 0
+      while (i < _bits.size()) and (j < ba._bits.size()) do
+        try
+          let a = _bits(i)?
+          let b = ba._bits(j)?
+          if a < b then
+            result._bits.push(a)
+            i = i + 1
+          elseif a > b then
+            result._bits.push(b)
+            j = j + 1
+          else
+            i = i + 1
+            j = j + 1  // Present in both: excluded
+          end
+        end
+      end
+      while i < _bits.size() do
+        try
+          result._bits.push(_bits(i)?)
+        end
+        i = i + 1
+      end
+      while j < ba._bits.size() do
+        try
+          result._bits.push(ba._bits(j)?)
+        end
+        j = j + 1
+      end
+      if result._bits.size() >= _Bits.bitarray_max_capacity() then
+        _result_as_bitrange(result)
+      else
+        result
+      end
+    | let br: _BitRange box =>
+      let bm = _to_bitmap()
+      bm.xor_in_place(br._get_bitmap())
+      _wrap_bitmap(bm)
+    | let rle: _BitRLE box =>
+      let bm = _to_bitmap()
+      bm.xor_in_place(rle._to_bitmap())
+      _wrap_bitmap(bm)
+    end
+
+  fun op_and_not(that: _Container box): _Container =>
+    """
+    Subtraction: elements in this but not in `that`.
+    """
+    match that
+    | let ba: _BitArray box =>
+      // Remove entries present in `that` from sorted array
+      let result = _BitArray.create(_base)
+      var i: USize = 0
+      var j: USize = 0
+      while (i < _bits.size()) and (j < ba._bits.size()) do
+        try
+          let a = _bits(i)?
+          let b = ba._bits(j)?
+          if a < b then
+            result._bits.push(a)
+            i = i + 1
+          elseif a > b then
+            j = j + 1
+          else
+            i = i + 1
+            j = j + 1  // Present in both: excluded
+          end
+        end
+      end
+      while i < _bits.size() do
+        try
+          result._bits.push(_bits(i)?)
+        end
+        i = i + 1
+      end
+      result
+    | let br: _BitRange box =>
+      // Filter: keep only entries NOT present in the bitmap
+      let result = _BitArray.create(_base)
+      for rel in _bits.values() do
+        let abs_idx = _Bits.get_index(_base, rel)
+        if not br(abs_idx) then
+          result._bits.push(rel)
+        end
+      end
+      result
+    | let rle: _BitRLE box =>
+      // Filter: keep only entries NOT present in the RLE
+      let result = _BitArray.create(_base)
+      for rel in _bits.values() do
+        let abs_idx = _Bits.get_index(_base, rel)
+        if not rle(abs_idx) then
+          result._bits.push(rel)
+        end
+      end
+      result
+    end
+
+  fun _result_as_bitrange(ba: _BitArray box): _BitRange ref^ =>
+    """
+    Convert a `_BitArray` result to a `_BitRange` when it exceeds capacity.
+    """
+    let br = _BitRange.create(ba._base)
+    for rel in ba._bits.values() do
+      br.set(_Bits.get_index(ba._base, rel))
+    end
+    br
+
+  fun _wrap_bitmap(bm: BitMap ref): _Container =>
+    """
+    Wrap a `BitMap` result in the appropriate container type based on
+    cardinality.
+    """
+    let card = bm.cardinality()
+    if card < _Bits.bitarray_max_capacity() then
+      let result = _BitArray.create(_base)
+      for k in bm.keys() do
+        result._bits.push(_Bits.get_rel_index(k))
+      end
+      result
+    else
+      let br = _BitRange.create(_base)
+      for k in bm.keys() do
+        br.set(k)
+      end
+      br
     end
 
   fun keys(): Iterator[USize] =>
