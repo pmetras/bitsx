@@ -6,6 +6,10 @@ use "collections"
 
 
 class BitMap is Stringable
+  """
+  A `BitMap` is a dynamic array of bits.
+  """
+
   var _low: USize
     """
     The low value of `BitMap` interval of bits `[low, high)`. This value can
@@ -38,7 +42,7 @@ class BitMap is Stringable
     
   new create(low: USize = 0, high: USize = U64(0).bitwidth().usize()) =>
     """
-    Create a new empty bitset to store bits in the open range `[low, high). All
+    Create a new empty bitmap to store bits in the open range `[low, high). All
     the initial bits are set to `false`. Note that `high` is not included, meaning
     that the index of the highest bit is `high - 1`.
 
@@ -50,8 +54,8 @@ class BitMap is Stringable
     only indicators of the intent range of bits that can be used to optimize
     storage allocation.
 
-    Of course `high >= low`. If that's not the case a warning is printed in
-    debug mode and `high` is corrected to `low`, producing an empty `BitMap`.
+    Of course `high >= low`. If that's not the case, a warning message is printed
+    and the bounds are inverted, resulting into an empty `BitMap`.
     """
     let width = U64(0).bitwidth().usize()
     try
@@ -71,6 +75,7 @@ class BitMap is Stringable
     end
     _bits = Array[U64].init(0, len)
     //Debug("INFO [BitMap.create] Allocated array of size = " + len.string())
+
 
   new from_string(s: String box^) ? =>
     """
@@ -149,6 +154,7 @@ class BitMap is Stringable
     // Now we know the high bound of the interval
     _high = (offset * width) + pos
 
+
   // - Private functions -------------------------------------------------------
 
   fun _size(): USize =>
@@ -158,6 +164,7 @@ class BitMap is Stringable
     """
     _bits.size()
 
+
   fun _get_shift(): USize =>
     """
     Return the shift of the internal array. This is the number of U64 elements
@@ -165,7 +172,8 @@ class BitMap is Stringable
     to convert internal array positions to absolute bit indices.
     """
     _shift
-    
+
+
   fun _get_item(offset: USize): U64 =>
     """
     Get the content of the `_bits` array at index `offset`. This private method
@@ -182,6 +190,7 @@ class BitMap is Stringable
     else
       U64.max_value()
     end
+
 
   fun ref _set_item(offset: USize, value: U64): U64 =>
     """
@@ -200,11 +209,13 @@ class BitMap is Stringable
       U64.max_value()
     end
 
+
   fun _values(): Iterator[U64] =>
     """
     Iterator over the elements of the bits container (`_bits` array).
     """
     _bits.values()
+
 
   fun _get(offset: USize, pos: USize): Bool =>
     """
@@ -228,7 +239,8 @@ class BitMap is Stringable
     else
       false
     end
-  
+
+
   fun ref _set(offset: USize, pos:USize, value: Bool): Bool =>
     """
     Set the bit at index `offset` in `_bits` array, in position `pos`, to the
@@ -258,6 +270,7 @@ class BitMap is Stringable
     else
       false
     end
+
 
   fun ref _ensure(low: USize, high: USize) ? =>
     """
@@ -318,6 +331,7 @@ class BitMap is Stringable
       _shift = new_shift
     end
 
+
   // - Miscelaneous functions --------------------------------------------------
 
   fun ref clear() =>
@@ -331,7 +345,8 @@ class BitMap is Stringable
     """
     _bits.clear()
     this
-  
+
+
   fun size(): USize =>
     """
     Returns the capacity of the `BitMap`, that is the number of bits it could
@@ -340,6 +355,7 @@ class BitMap is Stringable
     Caution: this is not the size of the `_bits` array that stores the bits!
     """
     _high - _low
+
 
   fun max(): USize ? =>
     """
@@ -362,6 +378,7 @@ class BitMap is Stringable
     // Empty bitset
     error
 
+
   fun min(): USize ? =>
     """
     Returns the index of the lowest bit set in the `BitMap`. If the `BitMap`
@@ -382,6 +399,7 @@ class BitMap is Stringable
     // Empty bitmap
     error
 
+
   fun clone(): BitMap ref^ =>
     """
     Clone the `BitMap`. It creates a copy of the `BitMap` with the same definition
@@ -390,6 +408,17 @@ class BitMap is Stringable
     let twin = BitMap(_low, _high)
     _bits.copy_to(twin._bits, 0, 0, _bits.size())
     twin
+
+
+  fun ref copy_from(that: BitMap box) =>
+    """
+    Overwrite the words of this `BitMap` with those of `that` using a bulk
+    array copy. Both bitmaps must cover the same interval (same word count).
+    Used by container types to avoid word-by-word loops when copying bitmap
+    data into an already-allocated `BitMap`.
+    """
+    that._bits.copy_to(_bits, 0, 0, that._bits.size())
+
 
   fun eq(that: box->BitMap): Bool =>
     """
@@ -419,6 +448,7 @@ class BitMap is Stringable
     // If we get there, `BitMaps` are equals
     true
 
+
   fun ref compact(): BitMap =>
     """
     Try compacting the underlying data-structure, eventually relasing unused space
@@ -442,8 +472,8 @@ class BitMap is Stringable
 
     var i_max: USize = 0
     if i_min != _size() then
-      for i in Range(_size() - 1, i_min - 1, -1) do
-        // Range loop OK with USize
+      for i in Range(_size() - 1, -1, -1) do
+        // Range loop OK with USize: -1 wraps to USize.max_value()
         if _get_item(i) != 0 then
           i_max = i
           break
@@ -451,10 +481,10 @@ class BitMap is Stringable
       end
       if i_min <= i_max then
         // We hope we can copy over `_bits` itself... Not documented in stdlib.
-        _bits.copy_to(_bits, i_min, 0, i_max - i_min)
-        _bits.truncate(i_max - i_min)
+        _bits.copy_to(_bits, i_min, 0, (i_max - i_min) + 1)
+        _bits.truncate((i_max - i_min) + 1)
         _low = i_min * U64(0).bitwidth().usize()
-        _high = i_max * U64(0).bitwidth().usize()
+        _high = (i_max + 1) * U64(0).bitwidth().usize()
         _shift = i_min
       end
     else
@@ -466,6 +496,7 @@ class BitMap is Stringable
     end
     this
 
+
   fun is_empty(): Bool =>
     """
     Returns `true` if the set contains no `true` bits.
@@ -476,6 +507,7 @@ class BitMap is Stringable
       end
     end
     true
+
 
   // - Random access -----------------------------------------------------------
 
@@ -491,7 +523,8 @@ class BitMap is Stringable
     else
       unset(index)
     end
-  
+
+
   fun apply(index: USize): Bool =>
     """
     Returns the value of the `index`th bit in the set.
@@ -507,7 +540,8 @@ class BitMap is Stringable
     else
       false
     end
-  
+
+
   fun ref set(index: USize): Bool =>
     """
     Set the bit at the given index to `true`. If the index was already in the
@@ -521,7 +555,8 @@ class BitMap is Stringable
     let offset = (index / U64(0).bitwidth().usize()) - _shift   // The index in the array
     let pos = index % U64(0).bitwidth().usize()                 // The position within the element of the array
     _set(offset, pos, true)
-  
+
+
   fun ref unset(index: USize): Bool =>
     """
     Remove the `index` bit from the bitset. If the bit at index is not set, the
@@ -535,7 +570,8 @@ class BitMap is Stringable
     let offset = (index / U64(0).bitwidth().usize()) - _shift   // The index in the array
     let pos = index % U64(0).bitwidth().usize()                 // The position within the element of the array
     _set(offset, pos, false)
-  
+
+
   fun ref flip(index: USize): Bool =>
     """
     Flips the value of the bit at `index`. If the bit was `true` (resp. `false`),
@@ -547,7 +583,8 @@ class BitMap is Stringable
     let offset = (index / U64(0).bitwidth().usize()) - _shift   // The index in the array
     let pos = index % U64(0).bitwidth().usize()                 // The position within the element of the array
     _set(offset, pos, not _get(offset, pos))
-  
+
+
   // - Range operations --------------------------------------------------------
   // Range operations apply on an open range of bits in the set.
   
@@ -557,8 +594,8 @@ class BitMap is Stringable
                              op_range_id: {ref (USize)},
                              op_range_gt: {ref (USize)}): BitMap =>
     """
-    Apply a bit Biset operation `op` on the open range `[from; to)` of bits of the
-    `dest` Biset array. `from` index is included while `to` index is not.
+    Apply a bit logical operation `op` on the open range `[from; to)` of bits of the
+    current `BitMap`. `from` index is included while `to` index is not.
 
     The `BitMap` capacity is eventually extended so that `[from; to)` becomes a
     valid indices interval.
@@ -604,6 +641,7 @@ class BitMap is Stringable
     end
     this
 
+
   fun ref set_range_in_place(from: USize, to: USize): BitMap =>
     """
     Set the bits in the open range `[from; to)` and change the current `BitMap`.
@@ -623,6 +661,7 @@ class BitMap is Stringable
                        {ref (i: USize)(self = this) => self._set_item(i, max_val)},
                        {ref (i: USize)(self = this) => self._set_item(i, self._get_item(i) or ((1 << to_pos) - 1))})
 
+
   fun ref set_range(from: USize, to: USize): BitMap =>
     """
     Return a copy of the `BitMap` with bit values in open range `[from; to)` set
@@ -634,6 +673,7 @@ class BitMap is Stringable
     let result = clone()
     result.set_range_in_place(from, to)
     result
+
 
   fun ref unset_range_in_place(from: USize, to: USize): BitMap =>
     """
@@ -654,6 +694,7 @@ class BitMap is Stringable
                        {ref (i: USize)(self = this) => self._set_item(i, 0)},
                        {ref (i: USize)(self = this) => self._set_item(i, self._get_item(i) and (max_val << to_pos))})
 
+
   fun unset_range(from: USize, to: USize): BitMap =>
     """
     Return a copy of the `BitMap` with bit values in open range `[from; to)` set
@@ -666,6 +707,7 @@ class BitMap is Stringable
     let result = clone()
     result.unset_range_in_place(from, to)
     result
+
 
   fun ref flip_range_in_place(from: USize, to: USize): BitMap =>
     """
@@ -686,6 +728,7 @@ class BitMap is Stringable
                        {ref (i: USize)(self = this) => self._set_item(i, self._get_item(i) xor max_val)},
                        {ref (i: USize)(self = this) => self._set_item(i, self._get_item(i) xor ((1 << to_pos) - 1))})
 
+
   fun flip_range(from: USize, to: USize): BitMap =>
     """
     Creates a new `BitMap` with bits in the open range `[from; to) flipped
@@ -699,7 +742,8 @@ class BitMap is Stringable
     result.flip_range_in_place(from, to)
     result
 
-  fun get_range(from: USize, to: USize): BitMap ? =>
+
+  fun get_range(from: USize, to: USize): BitMap =>
     """
     Create a new `BitMap` from the bits with indices in the open range
     `[from; to)` in the original object. Note that bit at index `to` is not
@@ -709,22 +753,18 @@ class BitMap is Stringable
 
     The lower bound of the interval is set to `from` and the upper bound to `to`.
     These bounds don't need to be in the creation interval of the current `BitMap`,
-    eventually resulting in an empty `BitMap`.
-
-    If `from` > `to`, an error is raised.
+    eventually resulting in an empty `BitMap`. If `from >= to`, an empty `BitMap`
+    is returned, consistent with all other range operations.
 
     Example:
     ```pony
     let a = BitMap.from_string("0b_00001010_00111100")
-    let b = try a.get_range(4, 10)? end
+    let b = a.get_range(4, 10)
     Assert(b.formatted_string() == "0b_00000010_00110000")?
-    let c = try a.get_range(20, 30)? end
+    let c = a.get_range(20, 30)
     Assert(c.is_empty())?
     ```
     """
-    Assert(from <= to,
-          "[BitMap.get_range] Can't get range: from index (" + from.string() +
-            ") > to (" + to.string() + ")")?
 
     if (from >= to) or is_empty() then
       return BitMap(from, from)
@@ -801,8 +841,55 @@ class BitMap is Stringable
 
 
   // - Set operations ----------------------------------------------------------
-  // TODO: Is the result of the not in place operations a `BitMap^` instead of
-  // `BitMap`?
+
+  fun ref not_in_place(): BitMap =>
+    """
+    Perform the logical `not` operation on the current `BitMap`, inverting all
+    its bits. Note that the current `BitMap` is modified to contain the result.
+    
+    CAUTION: Only bits within the range `[low, high)` are inverted.
+    If `low > 0`, it means that the `false` by default bits with indices lower than
+    `low` won't be inverted and the operation is not a true logical NOT!
+    """
+    let width = U64(0).bitwidth().usize()
+    let max_val = U64.max_value()
+    
+    for i in Range(0, _size()) do
+      _set_item(i, not _get_item(i))
+    end
+    
+    // We must mask bits outside of [low, high) range if boundaries are not
+    // on U64 boundaries.
+    if _size() > 0 then
+      // Mask low bits
+      let low_pos = _low % width
+      if low_pos != 0 then
+        let mask = max_val << low_pos.u64()
+        _set_item(0, _get_item(0) and mask)
+      end
+      
+      // Mask high bits
+      let high_pos = _high % width
+      if high_pos != 0 then
+        let mask = (U64(1) << high_pos.u64()) - 1
+        _set_item(_size() - 1, _get_item(_size() - 1) and mask)
+      end
+    end
+    this
+
+
+  fun op_not(): BitMap =>
+    """
+    Return a new `BitMap` with all its bits inverted.
+
+    CAUTION: The NOT operation happens only in the range `[low, high)`.
+    The lowest bits with indices lower than `low` are not inverted. As they
+    default to `false`, they won't become `true` after the operation.
+    """
+    let result = clone()
+    result.not_in_place()
+    result
+
 
   fun ref and_in_place(that: BitMap box): BitMap =>
     """
@@ -838,8 +925,6 @@ class BitMap is Stringable
     this
 
 
-
-
   fun op_and(that: BitMap box): BitMap =>
     """
     Return a new `BitMap` containing the bits present in both sets, doing the
@@ -850,6 +935,7 @@ class BitMap is Stringable
     """
     let result = clone()
     result.and_in_place(that)
+
 
   fun ref or_in_place(that: BitMap box): BitMap =>
     """
@@ -869,6 +955,7 @@ class BitMap is Stringable
     end
     this
 
+
   fun op_or(that: BitMap box): BitMap =>
     """
     Return a new `BitMap` whose elements are the union of `this` and `that`, that
@@ -879,6 +966,7 @@ class BitMap is Stringable
     """
     let result = clone()
     result.or_in_place(that)
+
 
   fun ref xor_in_place(that: BitMap box): BitMap =>
     """
@@ -912,6 +1000,7 @@ class BitMap is Stringable
     let result = clone()
     result.xor_in_place(that)
 
+
   fun ref and_not_in_place(that: BitMap box): BitMap =>
     """
     Perform the logical `and` operation between this `BitMap` and the complement
@@ -942,6 +1031,7 @@ class BitMap is Stringable
     end
     this
 
+
   fun and_not(that: BitMap box): BitMap =>
     """
     Perform the logical `and` operation between this `BitMap` and the complement
@@ -951,7 +1041,8 @@ class BitMap is Stringable
     """
     let result = clone()
     result.and_not_in_place(that)
-    
+
+
   fun cardinality(): USize =>
     """
     Returns the number of bits set to true.
@@ -977,6 +1068,7 @@ class BitMap is Stringable
     end
     card
 
+
   fun intersects(that: BitMap box): Bool =>
     """
     Determines if the intersection of `that` with the current object is empty
@@ -991,6 +1083,7 @@ class BitMap is Stringable
       end
     end
     false
+
 
   fun contains(that: BitMap box): Bool =>
     """
@@ -1025,6 +1118,7 @@ class BitMap is Stringable
       end
     end
     true
+
 
   // - String conversions ------------------------------------------------------
   // Convert a BitMap to strings
@@ -1068,6 +1162,7 @@ class BitMap is Stringable
       result = result + "_00000000_00000000_00000000_00000000_00000000_00000000_00000000_00000000"
     end
     result
+
 
   fun formatted_string(short: Bool = true, separator: Bool = true, prefix: Bool = true): String iso^ =>
     """
@@ -1200,6 +1295,7 @@ class BitMap is Stringable
     result = result + "]"
     consume result
 
+
   // - Conversions to Numbers --------------------------------------------------
   // TODO: All these functions depends on using `U64` as the element brick.
   // TODO: Conversions to numbers are only meaning for very small bitmaps in the
@@ -1225,7 +1321,8 @@ class BitMap is Stringable
     else
       return _get_item(0).i8()
     end
-  
+
+
   fun i16(): I16 =>
     """
     Converts the lower word (2 bytes) of the current `BitMap` to a `I16`, eventually
@@ -1246,7 +1343,8 @@ class BitMap is Stringable
     else
       return _get_item(0).i16()
     end
-  
+
+
   fun i32(): I32 =>
     """
     Converts the lower byte of the current `BitMap` to a `I32`, eventually
@@ -1267,7 +1365,8 @@ class BitMap is Stringable
     else
       return _get_item(0).i32()
     end
-  
+
+
   fun i64(): I64 =>
     """
     Converts the lower bits of the current `BitMap` to a `I64`, eventually
@@ -1288,7 +1387,8 @@ class BitMap is Stringable
     else
       return _get_item(0).i64()
     end
-  
+
+
   fun i128(): I128 =>
     """
     Converts the lower bits of the current `BitMap` to a `I128`, eventually
@@ -1316,6 +1416,7 @@ class BitMap is Stringable
     else
       return ((_get_item(1).u128() << U64(0).bitwidth().u128()) or _get_item(0).u128()).i128()
     end
+
 
   fun isize(): ISize =>
     """
@@ -1350,7 +1451,8 @@ class BitMap is Stringable
       end
       return 0
     end
-    
+
+
   fun ilong(): ILong =>
     """
     Converts the lower bits of the current `BitMap` to a `ILong`, eventually
@@ -1382,7 +1484,8 @@ class BitMap is Stringable
       end
       return 0
     end
-  
+
+
   fun u8(): U8 =>
     """
     Converts the lower byte of the current `BitMap` to a `U8`, eventually
@@ -1396,7 +1499,8 @@ class BitMap is Stringable
     else
       return _get_item(0).u8()
     end
-  
+
+
   fun u16(): U16 =>
     """
     Converts the lower word (2 bytes) of the current `BitMap` to a `U16`, eventually
@@ -1410,7 +1514,8 @@ class BitMap is Stringable
     else
       return _get_item(0).u16()
     end
-  
+
+
   fun u32(): U32 =>
     """
     Converts the lower byte of the current `BitMap` to a `U32`, eventually
@@ -1424,7 +1529,8 @@ class BitMap is Stringable
     else
       return _get_item(0).u32()
     end
-  
+
+
   fun u64(): U64 =>
     """
     Converts the lower bits of the current `BitMap` to a `U64`, eventually
@@ -1438,7 +1544,8 @@ class BitMap is Stringable
     else
       return _get_item(0).u64()
     end
-  
+
+
   fun u128(): U128 =>
     """
     Converts the lower bits of the current `BitMap` to a `U128`, eventually
@@ -1456,7 +1563,8 @@ class BitMap is Stringable
     else
       return (_get_item(1).u128() << U64(0).bitwidth().u128()) or _get_item(0).u128()
     end
-  
+
+
   fun usize(): USize =>
     """
     Converts the lower bits of the current `BitMap` to a `USize`, eventually
@@ -1484,6 +1592,7 @@ class BitMap is Stringable
       return 0
     end
 
+
   fun ulong(): ULong =>
     """
     Converts the lower bits of the current `BitMap` to a `ULong`, eventually
@@ -1509,6 +1618,7 @@ class BitMap is Stringable
       return 0
     end
 
+
   // - Iterators ---------------------------------------------------------------
 
   fun keys(forward: Bool = true, tb: Bool = true): Iterator[USize]^ =>
@@ -1523,6 +1633,7 @@ class BitMap is Stringable
     When `tb = false`, it loops over the unset bits instead of the set ones.
     """
     _BitMapKeyIterator(this, forward, tb)
+
 
   fun values(forward: Bool = true, leading_0: Bool = false): Iterator[Bool]^ =>
     """
@@ -1552,36 +1663,44 @@ class _BitMapKeyIterator is Iterator[USize]
     """
     The `BitMap` the iterator iterates on.
     """
+
   let _forward: Bool
     """
     Do we go with increasing indices (`true`) or decreasing ones (`false`)?
     """
+
   let _unset: Bool
     """
     When set to `true`, it means that we loop on the unset bits (whose value is
     `false`) in the `BitMap`.
     """
+
   let _shift: USize
     """
     The shift of the `BitMap`'s internal array in U64 elements. Used to convert
     internal array positions to absolute bit indices.
     """
+
   var _offset: USize
     """
     The current array index in `_bs.bits`.
     """
+
   var _pos: USize
     """
     The current position of the bit into the `_bs._bits(_offset)` array element.
     """
+
   var _found: Bool
     """
     Set to `true` when the index of the next bit has been found.
     """
+
   var _index_found: USize
     """
     Cache of the absolute index found when checking for existence of next bit.
     """
+
   let _max_index: USize
     """
     The maximum valid bit index (exclusive) within the bitmap's logical range,
@@ -1615,6 +1734,7 @@ class _BitMapKeyIterator is Iterator[USize]
       _found = false
       _index_found = USize.max_value()
     end
+
 
   fun ref has_next(): Bool =>
     """
@@ -1694,6 +1814,7 @@ class _BitMapKeyIterator is Iterator[USize]
     _index_found = 0
     false
 
+
   fun ref next(): USize ? =>
     """
     Return the absolute index of the next bit set in the `BitMap`.
@@ -1744,26 +1865,32 @@ class _BitMapValueIterator is Iterator[Bool]
     """
     The `BitMap` the iterator iterates on.
     """
+
   let _forward: Bool
     """
     Do we go with increasing indices (`true`) or decreasing ones (`false`)?
     """
+
   let _leading_0: Bool
     """
     Do we iterate over non-significant leading 0?
     """
+
   let _max_offset: USize
     """
     The maximum index in `_bs._bits` where we can go up to.
     """
+
   let _max_pos: USize
     """
     The maximum bit position in `_bs._bits(_max_offset)` where we can iterate.
     """
+
   var _offset: USize
     """
     The current array index in `_bs.bits`.
     """
+
   var _pos: USize
     """
     The current position of the bit into the `_bs._bits(_offset)` array element.
@@ -1797,6 +1924,7 @@ class _BitMapValueIterator is Iterator[Bool]
       _offset = _max_offset
       _pos = _max_pos
     end
+
 
   fun ref has_next(): Bool =>
     """

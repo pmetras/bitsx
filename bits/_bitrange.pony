@@ -40,6 +40,7 @@ class _BitRange
     let high = _Bits.get_index(base + 1, 0)
     _bits = BitMap.create(low, high)
 
+
   fun _ensure(index: USize) =>
     """
     Checks that `_BitRange` contracts are respected:
@@ -55,12 +56,14 @@ class _BitRange
             true)?
     end
 
+
   fun get_base(): USize =>
     """
     Get the base of interval `[2^16 * _base, 2^16 * (_base + 1))` that is used
     to store the bits.
     """
     _base
+
 
   fun size(): USize =>
     """
@@ -70,17 +73,34 @@ class _BitRange
     """
     _bits.size()
 
+
   fun cardinality(): USize =>
     """
     Returns the number of bits that are set in the `_BitRange`.
     """
     _bits.cardinality()
-  
+
+
   fun is_empty(): Bool =>
     """
     Check if the `_BitRange` has any bits set and return `true` when empty.
     """
     _bits.is_empty()
+
+
+  fun min(): USize ? =>
+    """
+    Returns the index of the lowest bit set in the `_BitRange`. If empty, raises an error.
+    """
+    _bits.min()?
+
+
+  fun max(): USize ? =>
+    """
+    Returns the index of the highest bit set in the `_BitRange`. If empty, raises an error.
+    """
+    _bits.max()?
+
 
   fun ref set(index: USize): Bool =>
     """
@@ -92,6 +112,7 @@ class _BitRange
     _ensure(index)
     _bits.set(index)
 
+
   fun ref flip(index: USize): Bool =>
     """
     Flip the value of the bit at `index`. Returns the previous value of the bit.
@@ -101,6 +122,7 @@ class _BitRange
     """
     _ensure(index)
     _bits.flip(index)
+
 
   fun ref unset(index: USize): Bool =>
     """
@@ -112,9 +134,10 @@ class _BitRange
     _ensure(index)
     _bits.unset(index)
 
+
   fun apply(index: USize): Bool =>
     """
-    Returns true if the entry was found, false otherwise.
+    Returns `true` if the entry was found, `false` otherwise.
     
     Note that `index` is the absolute index in the set and not the relative index
     to `_base` in the `_BitRange`.
@@ -122,11 +145,13 @@ class _BitRange
     _ensure(index)
     _bits.apply(index)
 
+
   fun ref set_range(from: USize, to: USize) =>
     """
     Set all bits in the open range `[from, to)`.
     """
     _bits.set_range_in_place(from, to)
+
 
   fun ref unset_range(from: USize, to: USize) =>
     """
@@ -134,17 +159,28 @@ class _BitRange
     """
     _bits.unset_range_in_place(from, to)
 
+
   fun ref flip_range(from: USize, to: USize) =>
     """
     Flip all bits in the open range `[from, to)`.
     """
     _bits.flip_range_in_place(from, to)
 
+
+  fun invert(): _Container =>
+    """
+    Flip all bits in the container interval `[2^16 * _base, 2^16 * (_base + 1))`.
+    """
+    let bm = _clone_bitmap()
+    bm.not_in_place()
+    _wrap_bitmap(_base, bm)
+
+
   // - Container-level set algebra -----------------------------------------------
 
   fun op_or(that: _Container box): _Container =>
     """
-    Union of this container with `that`.
+    Union of `this` container with `that`.
     """
     let bm = _clone_bitmap()
     match that
@@ -154,9 +190,10 @@ class _BitRange
     end
     _wrap_bitmap(_base, bm)
 
+
   fun op_and(that: _Container box): _Container =>
     """
-    Intersection of this container with `that`.
+    Intersection of `this` container with `that`.
     """
     let bm = _clone_bitmap()
     match that
@@ -166,9 +203,10 @@ class _BitRange
     end
     _wrap_bitmap(_base, bm)
 
+
   fun op_xor(that: _Container box): _Container =>
     """
-    Symmetric difference of this container with `that`.
+    Symmetric difference of `this` container with `that`.
     """
     let bm = _clone_bitmap()
     match that
@@ -178,9 +216,10 @@ class _BitRange
     end
     _wrap_bitmap(_base, bm)
 
+
   fun op_and_not(that: _Container box): _Container =>
     """
-    Subtraction: elements in this but not in `that`.
+    Subtraction: elements in `this` but not in `that`.
     """
     let bm = _clone_bitmap()
     match that
@@ -190,19 +229,13 @@ class _BitRange
     end
     _wrap_bitmap(_base, bm)
 
+
   fun _clone_bitmap(): BitMap ref^ =>
     """
     Create a mutable clone of the underlying bitmap for set algebra operations.
     """
-    let low = _Bits.get_index(_base, 0)
-    let high = _Bits.get_index(_base + 1, 0)
-    let bm = BitMap.create(low, high)
-    var i: USize = 0
-    while i < _bits._size() do
-      bm._set_item(i, _bits._get_item(i))
-      i = i + 1
-    end
-    bm
+    _bits.clone()
+
 
   fun _wrap_bitmap(base: USize, bm: BitMap ref): _Container =>
     """
@@ -218,26 +251,27 @@ class _BitRange
       result
     else
       let br = _BitRange.create(base)
-      var i: USize = 0
-      while i < bm._size() do
-        br._bits._set_item(i, bm._get_item(i))
-        i = i + 1
-      end
+      br._bits.copy_from(bm)
       br
     end
+
 
   fun clone(): _BitRange ref^ =>
     """
     Create a deep copy of this `_BitRange` with the same base and bitmap.
     """
     let twin = _BitRange.create(_base)
-    // Copy all U64 words from the source bitmap into the twin
-    var i: USize = 0
-    while i < _bits._size() do
-      twin._bits._set_item(i, _bits._get_item(i))
-      i = i + 1
-    end
+    twin._bits.copy_from(_bits)
     twin
+
+
+  fun ref _copy_from_bitmap(bm: BitMap ref) =>
+    """
+    Bulk-copy all words from `bm` into this container's bitmap.
+    `bm` must cover the same interval as this `_BitRange`.
+    """
+    _bits.copy_from(bm)
+
 
   fun _get_bitmap(): this->BitMap =>
     """
@@ -246,8 +280,70 @@ class _BitRange
     """
     _bits
 
+
   fun keys(): Iterator[USize] =>
     """
     Iterates over all bits set in the `_BitRange`.
     """
     _bits.keys()
+
+
+  // - Predicates ---------------------------------------------------------------
+
+  fun is_subset(that: _Container box): Bool =>
+    """
+    Returns `true` if all bits set in `this` container are also set in `that`.
+    """
+    match that
+    | let br: _BitRange box =>
+      _bits.contains(br._get_bitmap())
+    | let ba: _BitArray box =>
+      // A dense _BitRange is very unlikely to be a subset of a sparse _BitArray
+      // unless it has very few bits.
+      for k in _bits.keys() do
+        if not ba(k) then
+          return false
+        end
+      end
+      true
+    | let rle: _BitRLE box =>
+      for k in _bits.keys() do
+        if not rle(k) then
+          return false
+        end
+      end
+      true
+    end
+
+
+    fun is_equal(that: _Container box): Bool =>
+      """
+      Returns `true` if both containers have the same bits set.
+      """
+      if cardinality() != that.cardinality() then return false end
+      match that
+      | let br: _BitRange box =>
+        _bits.eq(br._get_bitmap())
+      else
+        is_subset(that)
+      end
+
+
+    fun intersects(that: _Container box): Bool =>
+      """
+      Returns `true` if at least one bit is set in both containers.
+      """
+      match that
+      | let br: _BitRange box =>
+        _bits.intersects(br._get_bitmap())
+      | let ba: _BitArray box =>
+        ba.intersects(this)
+      | let rle: _BitRLE box =>
+        for k in _bits.keys() do
+          if rle(k) then
+            return true
+          end
+        end
+        false
+      end
+  

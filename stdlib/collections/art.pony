@@ -3,7 +3,7 @@ use "../assert"
 
 class ArtTree[V: Any ref]
   """
-  Adaptive Radix Tree (ART) — a space-efficient trie for USize keys.
+  Adaptive Radix Tree (ART) — a space-efficient trie for `USize` keys.
 
   Based on Leis et al. ["The Adaptive Radix Tree: ARTful Indexing for
   Main-Memory Databases"](https://arxiv.org/pdf/1603.06549) (ICDE 2013).
@@ -11,7 +11,8 @@ class ArtTree[V: Any ref]
   Keys are `USize` values decomposed byte-by-byte (most significant first) to
   create a trie of depth up to 8 on 64-bit systems. The tree uses 4 adaptive
   node types (`Node4`, `Node16`, `Node48`, `Node256`) that grow/shrink based on the
-  number of children, optimizing memory usage.
+  number of children, optimizing memory usage. In this implementation, all node
+  types are represented by a single class `_ArtNode[V]`.
 
   Features:
   - O(k) lookup, insert, delete where k ≤ 8 (key length in bytes)
@@ -37,11 +38,24 @@ class ArtTree[V: Any ref]
     _root = None
     _size = 0
 
+
+  fun contains_key(key: USize): Bool =>
+    """
+    Returns true if the key exists in the tree.
+    """
+    match get(key)
+    | None => false
+    else
+      true
+    end
+
+
   fun size(): USize =>
     """
     Returns the number of entries in the ART data structure.
     """
     _size
+
 
   fun is_empty(): Bool =>
     """
@@ -49,12 +63,14 @@ class ArtTree[V: Any ref]
     """
     _size == 0
 
+
   fun ref clear() =>
     """
     Remove all entries from the ART tree.
     """
     _root = None
     _size = 0
+
 
   fun get(key: USize): (this->V | None) =>
     """
@@ -65,6 +81,7 @@ class ArtTree[V: Any ref]
     else
       None
     end
+
 
   fun _lookup(node: (this->_ArtNode[V] | None), key: USize, depth: USize)
     : this->V ? =>
@@ -87,6 +104,7 @@ class ArtTree[V: Any ref]
           i = i + 1
         end
       end
+
       let new_depth = depth + prefix_len
       if new_depth >= _key_len() then
         if n.has_value() then
@@ -109,6 +127,7 @@ class ArtTree[V: Any ref]
       error
     end
 
+
   fun ref insert(key: USize, value: V): V! =>
     """
     Insert `key` with `value`. Replaces existing value if key already exists.
@@ -118,8 +137,11 @@ class ArtTree[V: Any ref]
     """
     (let new_root, let replaced) = _insert(_root, key, value, 0)
     _root = new_root
-    if not replaced then _size = _size + 1 end
+    if not replaced then
+      _size = _size + 1
+    end
     consume value
+
 
   fun ref update(key: USize, value: V): (V^ | None) =>
     """
@@ -130,6 +152,7 @@ class ArtTree[V: Any ref]
     let old_value = get(key)
     insert(key, value)
     old_value
+
 
   fun ref insert_if_absent(key: USize, value: V): V! =>
     """
@@ -155,6 +178,7 @@ class ArtTree[V: Any ref]
       insert(key, value)
       consume value
     end
+
 
   fun ref _insert(node: (_ArtNode[V] | None), key: USize, value: V, depth: USize)
     : (_ArtNode[V], Bool) =>
@@ -204,25 +228,15 @@ class ArtTree[V: Any ref]
       if mismatch < prefix_len then
         // Prefix mismatch: split
         let new_node = _ArtNode[V].create_inner()
-        var i: USize = 0
-        while i < mismatch do
-          try new_node.prefix.push(n.prefix(i)?) end
-          i = i + 1
-        end
+        new_node.prefix.append(n.prefix, 0, mismatch)
         new_node.prefix_len = mismatch
 
         try
           let old_byte = n.prefix(mismatch)?
           let old_prefix = Array[U8](prefix_len - mismatch - 1)
-          i = mismatch + 1
-          while i < prefix_len do
-            try old_prefix.push(n.prefix(i)?) end
-            i = i + 1
-          end
+          old_prefix.append(n.prefix, mismatch + 1, prefix_len - mismatch - 1)
           n.prefix.clear()
-          for b in old_prefix.values() do
-            n.prefix.push(b)
-          end
+          n.prefix.append(old_prefix)
           n.prefix_len = prefix_len - mismatch - 1
           new_node.add_child(old_byte, n)
         end
@@ -259,6 +273,7 @@ class ArtTree[V: Any ref]
       end
     end
 
+
   fun ref delete(key: USize) =>
     """
     Delete `key` from the tree.
@@ -266,6 +281,7 @@ class ArtTree[V: Any ref]
     (let new_root, let was_found) = _delete(_root, key, 0)
     _root = new_root
     if was_found then _size = _size - 1 end
+
 
   fun ref _delete(node: (_ArtNode[V] | None), key: USize, depth: USize)
     : ((_ArtNode[V] | None), Bool) =>
@@ -325,17 +341,11 @@ class ArtTree[V: Any ref]
             try
               (let only_byte, let only_child) = n.single_child()?
               let merged = Array[U8](n.prefix_len + 1 + only_child.prefix_len)
-              for byte_val in n.prefix.values() do
-                merged.push(byte_val)
-              end
+              merged.append(n.prefix)
               merged.push(only_byte)
-              for byte_val2 in only_child.prefix.values() do
-                merged.push(byte_val2)
-              end
+              merged.append(only_child.prefix)
               only_child.prefix.clear()
-              for byte_val3 in merged.values() do
-                only_child.prefix.push(byte_val3)
-              end
+              only_child.prefix.append(merged)
               only_child.prefix_len = merged.size()
               return (only_child, true)
             end
@@ -352,11 +362,13 @@ class ArtTree[V: Any ref]
       end
     end
 
+
   fun keys(): ArtKeys[V] ref^ =>
     """
     Lazy forward iterator over all keys in ascending order.
     """
     ArtKeys[V]._create(_root)
+
 
   fun ref values(): ArtValues[V] ref^ =>
     """
@@ -364,11 +376,13 @@ class ArtTree[V: Any ref]
     """
     ArtValues[V]._create(_root)
 
+
   fun ref pairs(): ArtPairs[V] ref^ =>
     """
     Lazy forward iterator over all (key, value) pairs in ascending key order.
     """
     ArtPairs[V]._create(_root)
+
 
   fun rkeys(): ArtRKeys[V] ref^ =>
     """
@@ -376,11 +390,13 @@ class ArtTree[V: Any ref]
     """
     ArtRKeys[V]._create(_root)
 
+
   fun ref rvalues(): ArtRValues[V] ref^ =>
     """
     Lazy reverse iterator over all values in descending key order.
     """
     ArtRValues[V]._create(_root)
+
 
   fun ref rpairs(): ArtRPairs[V] ref^ =>
     """
@@ -398,15 +414,12 @@ class ArtTree[V: Any ref]
     let shift = ((_key_len() - 1) - depth) * 8
     (key >> shift).u8()
 
+
   fun tag _key_len(): USize =>
     """
     Number of bytes in a USize key.
     """
-    ifdef ilp32 then
-      4
-    else
-      8
-    end
+    USize(0).bytewidth()
 
 
 class _ArtNode[V: Any ref]
@@ -426,7 +439,7 @@ class _ArtNode[V: Any ref]
   - 49-256 ==> `_ArtNode256`: direct 256-slot array
   """
 
-  var prefix: Array[U8]
+  embed prefix: Array[U8]
     """
     Path compression: common prefix bytes.
     """
@@ -436,7 +449,7 @@ class _ArtNode[V: Any ref]
     The length of the prefix (number of bytes).
     """
 
-  var _value: Array[V]
+  embed _value: Array[V]
     """
     Value stored at this node. 0 elements = no value, 1 element = has value.
     """
@@ -495,6 +508,7 @@ class _ArtNode[V: Any ref]
     end
     prefix_len = prefix.size()
 
+
   new create_inner() =>
     """
     Create an empty generic inner node.
@@ -508,17 +522,20 @@ class _ArtNode[V: Any ref]
     _children = Array[_ArtNode[V]]
     _direct = None
 
+
   fun has_value(): Bool =>
     """
-    Check if a node contains values.
+    Check if a node contains a value.
     """
     _value.size() > 0
+
 
   fun get_value(): this->V ? =>
     """
     Get the value stored on the node.
     """
     _value(0)?
+
 
   fun ref set_value(value: V) =>
     """
@@ -527,11 +544,13 @@ class _ArtNode[V: Any ref]
     _value.clear()
     _value.push(value)
 
+
   fun ref clear_value() =>
     """
     Remove the value from the node.
     """
     _value.clear()
+
 
   fun find_child(byte: U8): (this->_ArtNode[V] | None) =>
     """
@@ -557,7 +576,11 @@ class _ArtNode[V: Any ref]
       None
     end
 
+
   fun ref find_child_ref(byte: U8): (_ArtNode[V] | None) =>
+    """
+    Find the child associated with the `byte` key.
+    """
     match _direct
     | let d: Array[(_ArtNode[V] | None)] =>
       // `_ArtNode256` uses direct access
@@ -577,6 +600,7 @@ class _ArtNode[V: Any ref]
       end
       None
     end
+
 
   fun ref add_child(byte: U8, child: _ArtNode[V]) =>
     """
@@ -620,6 +644,7 @@ class _ArtNode[V: Any ref]
       num_children = num_children + 1
     end
 
+
   fun ref replace_child(byte: U8, child: _ArtNode[V]) =>
     """
     Replace a child node à position `byte` of the prefix key.
@@ -643,6 +668,7 @@ class _ArtNode[V: Any ref]
         i = i + 1
       end
     end
+
 
   fun ref remove_child(byte: U8) =>
     """
@@ -673,6 +699,7 @@ class _ArtNode[V: Any ref]
       end
     end
 
+
   fun single_child(): (U8, this->_ArtNode[V]) ? =>
     """
     Returns the single child's byte and node. Errors if not exactly one child.
@@ -698,6 +725,7 @@ class _ArtNode[V: Any ref]
       (_keys(0)?, _children(0)?)
     end
 
+
   fun _child_at(idx: USize): this->_ArtNode[V] ? =>
     """
     Return the `idx`-th child in byte-sorted order.
@@ -720,6 +748,7 @@ class _ArtNode[V: Any ref]
       _children(idx)?
     end
 
+
   fun _children_in_order(): Array[this->_ArtNode[V]] =>
     """
     Return children in byte-sorted order for in-order iteration.
@@ -736,11 +765,10 @@ class _ArtNode[V: Any ref]
         i = i + 1
       end
     else
-      for c in _children.values() do
-        result.push(c)
-      end
+      result.append(_children)
     end
     result
+
 
   fun ref _upgrade_to_direct() =>
     """
@@ -762,6 +790,7 @@ class _ArtNode[V: Any ref]
     // And then clear indirect access arrays
     _keys.clear()
     _children.clear()
+
 
   fun ref _downgrade_from_direct() =>
     """
@@ -798,12 +827,13 @@ class _ArtForwardWalker[V: Any ref]
   `child_index` is the next child to descend into and `value_done` indicates
   whether the node's own value has already been returned.
   """
+
   var _root: (_ArtNode[V] | None)
     """
     The root node of the ART tree.
     """
 
-  var _stack: Array[(_ArtNode[V], USize, Bool)]
+  embed _stack: Array[(_ArtNode[V], USize, Bool)]
     """
     The stack used to traverse the ART tree.
     """
@@ -819,11 +849,13 @@ class _ArtForwardWalker[V: Any ref]
     end
     _advance()
 
+
   fun ref has_next(): Bool =>
     """
     Is there another value available in the ART tree?
     """
     _stack.size() > 0
+
 
   fun ref next_node(): _ArtNode[V] ? =>
     """
@@ -835,6 +867,7 @@ class _ArtForwardWalker[V: Any ref]
     _advance()
     node
 
+
   fun ref rewind() =>
     """
     Reset the walker to the beginning.
@@ -844,6 +877,7 @@ class _ArtForwardWalker[V: Any ref]
     | let r: _ArtNode[V] => _stack.push((r, 0, false))
     end
     _advance()
+
 
   fun ref _advance() =>
     """
@@ -889,7 +923,7 @@ class _ArtReverseWalker[V: Any ref]
     The root of the ART trie.
     """
 
-  var _stack: Array[(_ArtNode[V], USize)]
+  embed _stack: Array[(_ArtNode[V], USize)]
     """
     The stack used to push up the levels of the ART trie.
     """
@@ -905,11 +939,13 @@ class _ArtReverseWalker[V: Any ref]
     end
     _advance()
 
+
   fun ref has_next(): Bool =>
     """
     Is there another entry available in the ART data structure?
     """
     _stack.size() > 0
+
 
   fun ref next_node(): _ArtNode[V] ? =>
     """
@@ -918,6 +954,7 @@ class _ArtReverseWalker[V: Any ref]
     (let node, _) = _stack.pop()?
     _advance()
     node
+
 
   fun ref rewind() =>
     """
@@ -928,6 +965,7 @@ class _ArtReverseWalker[V: Any ref]
     | let r: _ArtNode[V] => _stack.push((r, r.num_children))
     end
     _advance()
+
 
   fun ref _advance() =>
     """
@@ -963,12 +1001,13 @@ class ArtKeys[V: Any ref] is Iterator[USize]
   Uses `box` access to nodes so that `keys()` can be called on both
   `ref` and `box` tree references (keys are `USize val`).
   """
+
   var _root: (_ArtNode[V] box | None)
     """
     The root node of the ART data structure.
     """
 
-  var _stack: Array[(_ArtNode[V] box, USize, Bool)]
+  embed _stack: Array[(_ArtNode[V] box, USize, Bool)]
     """
     The stack used to traverse the ART trie.
     """
@@ -984,11 +1023,13 @@ class ArtKeys[V: Any ref] is Iterator[USize]
     end
     _advance()
 
+
   fun ref has_next(): Bool =>
     """
     Are there keys remaining?
     """
     _stack.size() > 0
+
 
   fun ref next(): USize ? =>
     """
@@ -999,6 +1040,7 @@ class ArtKeys[V: Any ref] is Iterator[USize]
     _advance()
     node.stored_key
 
+
   fun ref rewind() =>
     """
     Rewind this iterator back to the first key.
@@ -1008,6 +1050,7 @@ class ArtKeys[V: Any ref] is Iterator[USize]
     | let r: _ArtNode[V] box => _stack.push((r, 0, false))
     end
     _advance()
+
 
   fun ref _advance() =>
     """
@@ -1035,7 +1078,8 @@ class ArtValues[V: Any ref] is Iterator[V]
   """
   Lazy forward iterator over values in an ART tree, in ascending key order.
   """
-  var _walker: _ArtForwardWalker[V]
+
+  embed _walker: _ArtForwardWalker[V]
     """
     The forward walker to traverse the ART trie.
     """
@@ -1046,17 +1090,20 @@ class ArtValues[V: Any ref] is Iterator[V]
     """
     _walker = _ArtForwardWalker[V](root)
 
+
   fun ref has_next(): Bool =>
     """
     Are there remaining values in the iterator?
     """
     _walker.has_next()
 
+
   fun ref next(): V ? =>
     """
     Get the next value if it exists.
     """
     _walker.next_node()?.get_value()?
+
 
   fun ref rewind() =>
     """
@@ -1070,7 +1117,8 @@ class ArtPairs[V: Any ref] is Iterator[(USize, V)]
   Lazy forward iterator over `(key, value)` pairs in an ART tree,
   in ascending key order.
   """
-  var _walker: _ArtForwardWalker[V]
+
+  embed _walker: _ArtForwardWalker[V]
     """
     The walker used to traverse the ART trie.
     """
@@ -1081,11 +1129,13 @@ class ArtPairs[V: Any ref] is Iterator[(USize, V)]
     """
     _walker = _ArtForwardWalker[V](root)
 
+
   fun ref has_next(): Bool =>
     """
     Is there a remaining entry in the ART trie?
     """
     _walker.has_next()
+
 
   fun ref next(): (USize, V) ? =>
     """
@@ -1093,6 +1143,7 @@ class ArtPairs[V: Any ref] is Iterator[(USize, V)]
     """
     let n = _walker.next_node()?
     (n.stored_key, n.get_value()?)
+
 
   fun ref rewind() =>
     """
@@ -1108,12 +1159,13 @@ class ArtRKeys[V: Any ref] is Iterator[USize]
   Uses `box` access to nodes so that `rkeys()` can be called on both
   `ref` and `box` tree references (keys are `USize val`).
   """
+
   var _root: (_ArtNode[V] box | None)
     """
     The root of the ART trie.
     """
 
-  var _stack: Array[(_ArtNode[V] box, USize)]
+  embed _stack: Array[(_ArtNode[V] box, USize)]
     """
     The stack used to traverse the ART trie.
     """
@@ -1129,11 +1181,13 @@ class ArtRKeys[V: Any ref] is Iterator[USize]
     end
     _advance()
 
+
   fun ref has_next(): Bool =>
     """
     Is there a previous key in the ART trie?
     """
     _stack.size() > 0
+
 
   fun ref next(): USize ? =>
     """
@@ -1142,6 +1196,7 @@ class ArtRKeys[V: Any ref] is Iterator[USize]
     (let node, _) = _stack.pop()?
     _advance()
     node.stored_key
+
 
   fun ref rewind() =>
     """
@@ -1152,6 +1207,7 @@ class ArtRKeys[V: Any ref] is Iterator[USize]
     | let r: _ArtNode[V] box => _stack.push((r, r.num_children))
     end
     _advance()
+
 
   fun ref _advance() =>
     """
@@ -1179,7 +1235,8 @@ class ArtRValues[V: Any ref] is Iterator[V]
   Lazy reverse iterator over values in an ART tree, in descending
   key order.
   """
-  var _walker: _ArtReverseWalker[V]
+
+  embed _walker: _ArtReverseWalker[V]
     """
     The walker used to travers the ART trie in descending
     order of key value.
@@ -1191,17 +1248,20 @@ class ArtRValues[V: Any ref] is Iterator[V]
     """
     _walker = _ArtReverseWalker[V](root)
 
+
   fun ref has_next(): Bool =>
     """
     Is there a previous value in the ART trie?
     """
     _walker.has_next()
 
+
   fun ref next(): V ? =>
     """
     Get the previous value if it exists.
     """
     _walker.next_node()?.get_value()?
+
 
   fun ref rewind() =>
     """
@@ -1215,7 +1275,8 @@ class ArtRPairs[V: Any ref] is Iterator[(USize, V)]
   Lazy reverse iterator over `(key, value)` pairs in an ART tree,
   in descending key order.
   """
-  var _walker: _ArtReverseWalker[V]
+
+  embed _walker: _ArtReverseWalker[V]
     """
     The walker used to traverse the ART trie in reverse
     key order.
@@ -1227,11 +1288,13 @@ class ArtRPairs[V: Any ref] is Iterator[(USize, V)]
     """
     _walker = _ArtReverseWalker[V](root)
 
+
   fun ref has_next(): Bool =>
     """
     Is the another ART entry by key descending value?
     """
     _walker.has_next()
+
 
   fun ref next(): (USize, V) ? =>
     """
@@ -1240,6 +1303,7 @@ class ArtRPairs[V: Any ref] is Iterator[(USize, V)]
     """
     let n = _walker.next_node()?
     (n.stored_key, n.get_value()?)
+
 
   fun ref rewind() =>
     """

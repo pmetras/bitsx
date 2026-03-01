@@ -3,8 +3,14 @@ Finding prime numbers using [Eratosthenes sieve](https://en.wikipedia.org/wiki/S
 This method is not specially optimized but is using a set of bits to mark numbers
 as prime or not.
 
-See example [Eratosthenes Range](../eratosthenes_range/) for the same code using
-the `_BitRange` data structure.
+See example [Eratosthenes BitMap](../eratosthenes_bitmap/) for the same code using
+the `BitMap` data structure.
+
+This implementation unset a bit when the corresponding integer is a composed.
+This is not efficient with the `BitSet` data structure that needs to be initialized
+with all bit sets, but it respects how the Eratosthenes algorithm is explained
+to children. It would be worth comparing with the reverse, where composed numbers
+are set and primes are the unset bits.
 """
 
 use "collections"
@@ -36,7 +42,7 @@ actor Main
     env.out.print("Finding all prime numbers < " + _n.string())
 
     // Create the sieve that will contain all considered numbers
-    _sieve = BitSet
+    _sieve = BitSet(_n)
     // At start, we consider that all numbers are primes, but 0 and 1
     _sieve.set_range_in_place(0, _n)
     _sieve.unset(0)

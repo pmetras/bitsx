@@ -33,6 +33,14 @@ primitive BitMapTests
     test(_TestIntersect)
     test(_TestIterators)
     test(_TestAlgebra)
+    test(_TestMin)
+    test(_TestNotOp)
+    test(_TestHexDump)
+    test(_TestConversionWithShift)
+    test(_TestInplaceSetOps)
+    test(_TestCompactFull)
+    test(_TestApplyOutOfBounds)
+    test(_TestFromStringEdge)
 
 
 class iso _TestOne is UnitTest
@@ -54,14 +62,14 @@ class iso _TestOne is UnitTest
     h.log("subs41=" + subs41.formatted_string())
     let a: USize = 1
     let b: USize = 64
-    let subs' = try subs41.get_range(a, b)? else BitMap end
+    let subs' = subs41.get_range(a, b)
     h.log(subs'.formatted_string())
     h.log("a=" + a.string() + ", b=" + b.string() + ", card=" + subs'.cardinality().string())
     h.assert_true(subs'.cardinality() == (b - a), "a/b")
 
     let a': USize = 0
     let b': USize = 128
-    let subs'' = try subs41.get_range(a', b')? else BitMap end
+    let subs'' = subs41.get_range(a', b')
     h.log(subs''.formatted_string())
     h.log("a=" + a'.string() + ", b=" + b'.string() + ", card=" + subs''.cardinality().string())
     h.assert_true(subs''.cardinality() == (b' - a'), "a/b")
@@ -83,6 +91,9 @@ class iso _TestCreation is UnitTest
 
     h.log("Create empty BitMap")
     bs = BitMap(0, 0)
+    h.assert_true(bs.is_empty())
+    h.assert_true(bs.size() == 0)
+    bs = BitMap(100, 100)
     h.assert_true(bs.is_empty())
     h.assert_true(bs.size() == 0)
 
@@ -302,7 +313,7 @@ class iso _TestConversion is UnitTest
     end
 
     h.log("To U8")
-    let bs1 = try bs.get_range(0, U8(0).bitwidth().usize())? else BitMap end
+    let bs1 = bs.get_range(0, U8(0).bitwidth().usize())
     h.log("bs.u8 = " + Format.int[U8](bs.u8(), FormatHex))
     h.log("bs1.u8 = " + Format.int[U8](bs1.u8(), FormatHex))
     h.assert_true(bs.u8() == U8(0x79))
@@ -314,7 +325,7 @@ class iso _TestConversion is UnitTest
     h.assert_true(bs1.i8() == bs.i8())
 
     h.log("To U16")
-    let bs2 = try bs.get_range(0, U16(0).bitwidth().usize())? else BitMap end
+    let bs2 = bs.get_range(0, U16(0).bitwidth().usize())
     h.log("bs.u16 = " + Format.int[U16](bs.u16(), FormatHex))
     h.assert_true(bs.u16() == U16(0x8D79))
     h.assert_true(bs2.u16() == bs.u16())
@@ -325,7 +336,7 @@ class iso _TestConversion is UnitTest
     h.assert_true(bs2.i16() == bs.i16())
 
     h.log("To U32")
-    let bs3 = try bs.get_range(0, U32(0).bitwidth().usize())? else BitMap end
+    let bs3 = bs.get_range(0, U32(0).bitwidth().usize())
     h.log("bs.u32 = " + Format.int[U32](bs.u32(), FormatHex))
     h.assert_true(bs.u32() == U32(0x810B8D79))
     h.assert_true(bs3.u32() == bs.u32())
@@ -336,7 +347,7 @@ class iso _TestConversion is UnitTest
     h.assert_true(bs3.i32() == bs.i32())
 
     h.log("To U64")
-    let bs4 = try bs.get_range(0, U64(0).bitwidth().usize())? else BitMap end
+    let bs4 = bs.get_range(0, U64(0).bitwidth().usize())
     h.log("bs.u64 = " + Format.int[U64](bs.u64(), FormatHex))
     h.assert_true(bs.u64() == U64(0xBF665E25810B8D79))
     h.assert_true(bs4.u64() == bs.u64())
@@ -347,7 +358,7 @@ class iso _TestConversion is UnitTest
     h.assert_true(bs4.i64() == bs.i64())
 
     h.log("To U128")
-    let bs5 = try bs.get_range(0, U128(0).bitwidth().usize())? else BitMap end
+    let bs5 = bs.get_range(0, U128(0).bitwidth().usize())
     h.log("bs.u128 = " + Format.int[U128](bs.u128(), FormatHex))
     h.assert_true(bs.u128() == U128(0x202B9D7A9E2FE72ABF665E25810B8D79))
     h.assert_true(bs5.u128() == bs.u128())
@@ -361,7 +372,7 @@ class iso _TestConversion is UnitTest
     h.assert_true(bs5.i128() == bs.i128())
 
     h.log("To USize")
-    let bs6 = try bs.get_range(0, USize(0).bitwidth().usize())? else BitMap end
+    let bs6 = bs.get_range(0, USize(0).bitwidth().usize())
     h.log("bs.usize = " + Format.int[USize](bs.usize(), FormatHex))
     h.assert_true(bs.usize() == U128(0x202B9D7A9E2FE72ABF665E25810B8D79).usize())
     h.assert_true(bs6.usize() == bs.usize())
@@ -372,7 +383,7 @@ class iso _TestConversion is UnitTest
     h.assert_true(bs6.isize() == bs.isize())
 
     h.log("To ULong")
-    let bs7 = try bs.get_range(0, ULong(0).bitwidth().usize())? else BitMap end
+    let bs7 = bs.get_range(0, ULong(0).bitwidth().usize())
     h.log("bs.ulong = " + Format.int[ULong](bs.ulong(), FormatHex))
     h.assert_true(bs.ulong() == U128(0x202B9D7A9E2FE72ABF665E25810B8D79).ulong())
     h.assert_true(bs7.ulong() == bs.ulong())
@@ -807,40 +818,40 @@ class iso _TestGetRange is UnitTest
 
     h.log("Subset from empty set is empty: [10, 20)")
     h.log("bs0    = " + bs0.formatted_string())
-    let subs01 = try bs0.get_range(10, 20)? else BitMap end
+    let subs01 = bs0.get_range(10, 20)
     h.log("subs01 = " + subs01.formatted_string())
     h.assert_true(subs01 == bs0)
 
     h.log("From 0 range: [0, 8)")
     h.log("bs1    = " + bs1.formatted_string())
-    let subs11 = try bs1.get_range(0, 8)? else BitMap end
+    let subs11 = bs1.get_range(0, 8)
     h.log("subs11 = " + subs11.formatted_string())
     h.assert_true(subs11.formatted_string() == "0b_11111111")
 
     h.log("1 bit: [17, 18)")
-    let subs12 = try bs1.get_range(17, 18)? else BitMap end
+    let subs12 = bs1.get_range(17, 18)
     h.log("subs12 = " + subs12.formatted_string())
     h.assert_true(subs12.formatted_string() == "0b_00000010_00000000_00000000")
 
     h.log("Low > high: [42, 26)")
-    let subs13 = try bs1.get_range(42, 26)? else BitMap end
+    let subs13 = bs1.get_range(42, 26)
     h.log("subs13 = " + subs13.formatted_string())
     h.assert_true(subs13.formatted_string() == "0b")
 
     h.log("Superset out of bounds Low > max: [500, 510)")
-    let subs14 = try bs1.get_range(500, 510)? else BitMap end
+    let subs14 = bs1.get_range(500, 510)
     h.log("subs14 = " + subs14.formatted_string())
     h.assert_true(subs14.is_empty())
     h.assert_true(subs14.formatted_string() == "0b")
 
     h.log("Cross 2 array items (to < max): [60, 85)")
-    let subs15 = try bs1.get_range(60, 85)? else BitMap end
+    let subs15 = bs1.get_range(60, 85)
     h.log("subs15 = " + subs15.formatted_string())
     h.assert_true(subs15.formatted_string() == "0b_00011111_11111111_11111111_11110000_00000000_00000000_00000000_00000000_00000000_00000000_00000000")
     h.assert_true(subs15.cardinality() == 25)
 
     h.log("Superset cross 2 array items (to > max): [60, 185)")
-    let subs16 = try bs1.get_range(60, 185)? else BitMap end
+    let subs16 = bs1.get_range(60, 185)
     h.log("subs16 = " + subs16.formatted_string())
     h.assert_true(subs16.formatted_string() == "0b_11111111_11111111_11111111_11110000_00000000_00000000_00000000_00000000_00000000_00000000_00000000")
     h.assert_true(subs16.cardinality() == 28)
@@ -856,7 +867,7 @@ class iso _TestGetRange is UnitTest
 
     for i in Range(0, max) do
       for j in Range(i, max) do
-        let subs = try subs41.get_range(i, j)? else BitMap end
+        let subs = subs41.get_range(i, j)
         h.assert_true(subs.cardinality() == (j - i))
         h.log(subs.formatted_string())
         // TODO
@@ -1380,4 +1391,627 @@ class iso _TestAlgebra is UnitTest
     h.assert_true(abs22 == empty)
     h.log("abs22 = " + abs22.formatted_string())
     h.log("empty = " + empty.formatted_string())
+
+
+class iso _TestMin is UnitTest
+  """
+  Tests for the min() function, which returns the index of the lowest set bit.
+  Complements the existing max() coverage in other test classes.
+  """
+  fun name(): String =>
+    "bits/bitmap/min"
+
+  fun apply(h: TestHelper) =>
+    h.log("min() on empty BitMap(0,0) raises error")
+    h.assert_error({() ? => BitMap(0, 0).min()?})
+
+    h.log("min() on default BitMap with no bits set raises error")
+    h.assert_error({() ? => BitMap.create().min()?})
+
+    h.log("min() on single bit at 0")
+    let bs1 = BitMap
+    bs1.set(0)
+    h.assert_true(try bs1.min()? == 0 else false end)
+
+    h.log("min() on single bit at 63 (last position in first U64 word)")
+    let bs2 = BitMap
+    bs2.set(63)
+    h.assert_true(try bs2.min()? == 63 else false end)
+
+    h.log("min() on single bit at 64 (first position in second U64 word)")
+    let bs3 = BitMap
+    bs3.set(64)
+    h.assert_true(try bs3.min()? == 64 else false end)
+
+    h.log("min() returns lowest of multiple bits across multiple words")
+    let bs4 = BitMap
+    bs4.set(100)
+    bs4.set(42)
+    bs4.set(7)
+    bs4.set(300)
+    h.assert_true(try bs4.min()? == 7 else false end)
+
+    h.log("min() with non-zero _low bound")
+    let bs5 = BitMap(128, 256)
+    bs5.set(130)
+    bs5.set(200)
+    h.assert_true(try bs5.min()? == 130 else false end)
+
+    h.log("min() after unsetting the current minimum")
+    let bs6 = BitMap
+    bs6.set(5)
+    bs6.set(15)
+    bs6.unset(5)
+    h.assert_true(try bs6.min()? == 15 else false end)
+
+    h.log("min() raises error after all bits are unset")
+    bs6.unset(15)
+    h.assert_error({() ? => bs6.min()?})
+
+    h.log("min() from from_string: '0b_10001000' has bits 3 and 7 set")
+    let bs7 = try BitMap.from_string("0b_10001000")? else BitMap end
+    h.assert_true(try bs7.min()? == 3 else false end)
+    h.assert_true(try bs7.max()? == 7 else false end)
+
+    h.log("min() equals max() for a single-bit bitmap")
+    let bs8 = BitMap
+    bs8.set(127)
+    h.assert_true(try bs8.min()? == 127 else false end)
+    h.assert_true(try bs8.max()? == 127 else false end)
+
+    h.log("min() is consistent with set_range_in_place: [10, 50)")
+    let bs9 = BitMap
+    bs9.set_range_in_place(10, 50)
+    h.assert_true(try bs9.min()? == 10 else false end)
+    h.assert_true(try bs9.max()? == 49 else false end)
+
+    h.log("min() and max() span multiple words correctly")
+    let bs10 = BitMap
+    bs10.set(1)
+    bs10.set(500)
+    h.assert_true(try bs10.min()? == 1 else false end)
+    h.assert_true(try bs10.max()? == 500 else false end)
+
+    h.log("min() at the exact _low of a non-zero-low bitmap")
+    let bs11 = BitMap(64, 128)
+    bs11.set(64)
+    h.assert_true(try bs11.min()? == 64 else false end)
+
+
+class iso _TestNotOp is UnitTest
+  """
+  Tests for not_in_place() and op_not().
+  """
+  fun name(): String =>
+    "bits/bitmap/not operation"
+
+  fun apply(h: TestHelper) =>
+    h.log("not_in_place() on empty BitMap(0,0) is a no-op")
+    let bs0 = BitMap(0, 0)
+    bs0.not_in_place()
+    h.assert_true(bs0.is_empty())
+
+    h.log("not_in_place() on empty aligned range [0,8) sets all 8 bits")
+    let bs1 = BitMap(0, 8)
+    bs1.not_in_place()
+    h.assert_true(bs1.cardinality() == 8)
+    h.assert_true(try bs1.min()? == 0 else false end)
+    h.assert_true(try bs1.max()? == 7 else false end)
+
+    h.log("not_in_place() on all-set [0,8) gives empty")
+    let bs2 = BitMap(0, 8)
+    bs2.set_range_in_place(0, 8)
+    bs2.not_in_place()
+    h.assert_true(bs2.is_empty())
+
+    h.log("not_in_place() on partial [0,16): bits 4-11 set -> 0-3 and 12-15 set")
+    let bs3 = BitMap(0, 16)
+    bs3.set_range_in_place(4, 12)
+    h.assert_true(bs3.cardinality() == 8)
+    bs3.not_in_place()
+    h.assert_true(bs3.cardinality() == 8)
+    h.assert_true(bs3(0))
+    h.assert_true(bs3(3))
+    h.assert_false(bs3(4))
+    h.assert_false(bs3(11))
+    h.assert_true(bs3(12))
+    h.assert_true(bs3(15))
+
+    h.log("double not_in_place() is identity")
+    let bs4 = BitMap(0, 64)
+    bs4.set(10)
+    bs4.set(42)
+    bs4.set_range_in_place(20, 40)
+    let bs4_clone = bs4.clone()
+    bs4.not_in_place()
+    bs4.not_in_place()
+    h.assert_true(bs4 == bs4_clone)
+
+    h.log("op_not() does not modify the original")
+    let bs5 = BitMap(0, 64)
+    bs5.set_range_in_place(0, 32)
+    let bs5_clone = bs5.clone()
+    let bs5_not = bs5.op_not()
+    h.assert_true(bs5 == bs5_clone)
+    h.assert_false(bs5 == bs5_not)
+    h.assert_true(bs5_not.cardinality() == 32)
+
+    h.log("op_not() and not_in_place() produce the same result")
+    let bs6 = BitMap(0, 128)
+    bs6.set(0)
+    bs6.set(63)
+    bs6.set(64)
+    bs6.set(127)
+    bs6.set_range_in_place(10, 50)
+    let bs6_op_not = bs6.op_not()
+    let bs6_in_place = bs6.clone()
+    bs6_in_place.not_in_place()
+    h.assert_true(bs6_op_not == bs6_in_place)
+
+    h.log("not_in_place() with aligned non-zero _low: BitMap(64, 128)")
+    let bs7 = BitMap(64, 128)
+    bs7.set_range_in_place(64, 72)
+    bs7.not_in_place()
+    h.assert_true(bs7.cardinality() == 56)
+    h.assert_true(try bs7.min()? == 72 else false end)
+    h.assert_true(try bs7.max()? == 127 else false end)
+
+    h.log("not_in_place() with non-aligned high bound: BitMap(0, 12)")
+    let bs8 = BitMap(0, 12)
+    bs8.set_range_in_place(0, 6)
+    bs8.not_in_place()
+    h.assert_true(bs8.cardinality() == 6)
+    h.assert_true(try bs8.min()? == 6 else false end)
+    h.assert_true(try bs8.max()? == 11 else false end)
+
+    h.log("not_in_place() with non-aligned low bound: BitMap(4, 60)")
+    let bs9 = BitMap(4, 60)
+    bs9.not_in_place()
+    h.assert_true(bs9.cardinality() == 56)
+    h.assert_true(try bs9.min()? == 4 else false end)
+    h.assert_true(try bs9.max()? == 59 else false end)
+
+    h.log("not_in_place() on full range [0, 64) sets all 64 bits")
+    let bs10 = BitMap(0, 64)
+    bs10.not_in_place()
+    h.assert_true(bs10.cardinality() == 64)
+    h.assert_true(try bs10.min()? == 0 else false end)
+    h.assert_true(try bs10.max()? == 63 else false end)
+
+    h.log("not_in_place() on range spanning two words [0, 65)")
+    let bs11 = BitMap(0, 65)
+    bs11.not_in_place()
+    h.assert_true(bs11.cardinality() == 65)
+    h.assert_true(try bs11.min()? == 0 else false end)
+    h.assert_true(try bs11.max()? == 64 else false end)
+
+
+class iso _TestHexDump is UnitTest
+  """
+  Tests for hex_dump(), which returns a hexadecimal string representation.
+  """
+  fun name(): String =>
+    "bits/bitmap/hex dump"
+
+  fun apply(h: TestHelper) =>
+    h.log("hex_dump() on empty BitMap(0,0)")
+    h.assert_true(BitMap(0, 0).hex_dump() == "[as U64: ]")
+
+    h.log("hex_dump() starts with '[as U64: ' and ends with ']'")
+    let bs1 = BitMap
+    bs1.set(0)
+    h.assert_true(bs1.hex_dump().substring(0, 9) == "[as U64: ")
+    h.assert_true(
+      try bs1.hex_dump()(bs1.hex_dump().size() - 1)? == ']' else false end)
+
+    h.log("hex_dump() is deterministic for the same bitmap")
+    let bs2 = try BitMap.from_string("0b_11001010")? else BitMap end
+    h.assert_true(bs2.hex_dump() == bs2.hex_dump())
+
+    h.log("hex_dump() differs for bitmaps with different bits set")
+    let bs3 = BitMap
+    bs3.set(0)
+    let bs4 = BitMap
+    bs4.set(1)
+    h.assert_false(bs3.hex_dump() == bs4.hex_dump())
+
+    h.log("hex_dump() for single bit at 0: '[as U64: 0x00000001]'")
+    let bs5 = BitMap
+    bs5.set(0)
+    h.assert_true(bs5.hex_dump() == "[as U64: 0x00000001]")
+
+    h.log("hex_dump() for two-word bitmap is longer than single-word dump")
+    let bs6 = BitMap(0, 128)
+    bs6.set(0)
+    bs6.set(64)
+    h.assert_true(bs6.hex_dump().substring(0, 9) == "[as U64: ")
+    h.assert_true(
+      try bs6.hex_dump()(bs6.hex_dump().size() - 1)? == ']' else false end)
+    h.assert_true(bs6.hex_dump().size() > bs1.hex_dump().size())
+
+    h.log("hex_dump() for all-zeros single-word bitmap")
+    h.assert_true(BitMap(0, 64).hex_dump() == "[as U64: 0x00000000]")
+
+    h.log("hex_dump() clone produces same dump as original")
+    let bs8 = try BitMap.from_string("0b_10110101_11001010")? else BitMap end
+    h.assert_true(bs8.hex_dump() == bs8.clone().hex_dump())
+
+
+class iso _TestConversionWithShift is UnitTest
+  """
+  Tests for numeric conversion functions (u8..u64, i8..i64, usize, isize,
+  ulong, ilong) when the bitmap has a non-zero _shift (i.e. _low >= 64).
+  These conversions are documented to return 0 for non-zero shifts.
+  """
+  fun name(): String =>
+    "bits/bitmap/conversions with non-zero shift"
+
+  fun apply(h: TestHelper) =>
+    h.log("Conversions return 0 for BitMap(64, 128) (_shift = 1)")
+    let bs = BitMap(64, 128)
+    bs.set(64)
+    bs.set(100)
+    h.assert_true(bs.u8() == 0)
+    h.assert_true(bs.u16() == 0)
+    h.assert_true(bs.u32() == 0)
+    h.assert_true(bs.u64() == 0)
+    h.assert_true(bs.i8() == 0)
+    h.assert_true(bs.i16() == 0)
+    h.assert_true(bs.i32() == 0)
+    h.assert_true(bs.i64() == 0)
+    h.assert_true(bs.usize() == 0)
+    h.assert_true(bs.isize() == 0)
+    h.assert_true(bs.ulong() == 0)
+    h.assert_true(bs.ilong() == 0)
+
+    h.log("Conversions return correct values for non-shifted BitMap (_shift = 0)")
+    let bs2 = BitMap
+    bs2.set(0)
+    h.assert_true(bs2.u8() == 1)
+    h.assert_true(bs2.u16() == 1)
+    h.assert_true(bs2.u32() == 1)
+    h.assert_true(bs2.u64() == 1)
+    h.assert_true(bs2.i8() == 1)
+    h.assert_true(bs2.i16() == 1)
+    h.assert_true(bs2.i32() == 1)
+    h.assert_true(bs2.i64() == 1)
+    h.assert_true(bs2.usize() == 1)
+    h.assert_true(bs2.isize() == 1)
+    h.assert_true(bs2.ulong() == 1)
+    h.assert_true(bs2.ilong() == 1)
+
+    h.log("Conversions at word boundary: bit 7 set")
+    let bs3 = BitMap
+    bs3.set(7)
+    h.assert_true(bs3.u8() == 128)
+    h.assert_true(bs3.i8() == -128)
+
+    h.log("Conversions at word boundary: bit 15 set")
+    let bs4 = BitMap
+    bs4.set(15)
+    h.assert_true(bs4.u16() == 32768)
+    h.assert_true(bs4.i16() == -32768)
+
+    h.log("u8/i8 truncate higher bits correctly")
+    let bs5 = BitMap
+    bs5.set_range_in_place(0, 16)
+    h.assert_true(bs5.u8() == U8.max_value())
+    h.assert_true(bs5.i8() == -1)
+
+    h.log("Conversion with empty _size returns 0")
+    let bs6 = BitMap(0, 0)
+    h.assert_true(bs6.u128() == 0)
+    h.assert_true(bs6.i128() == 0)
+
+
+class iso _TestInplaceSetOps is UnitTest
+  """
+  Direct tests for and_in_place(), or_in_place(), xor_in_place(), and
+  and_not_in_place(). These are typically exercised indirectly through op_and,
+  op_or, op_xor, and and_not, but this class tests them directly.
+  """
+  fun name(): String =>
+    "bits/bitmap/in-place set operations"
+
+  fun apply(h: TestHelper) =>
+    let s1 = "0b_11110000"
+    let s2 = "0b_10101010"
+    let bs1 = try BitMap.from_string(s1)? else BitMap end
+    let bs2 = try BitMap.from_string(s2)? else BitMap end
+
+    h.log("and_in_place() result matches op_and")
+    let and_expected = bs1.op_and(bs2)
+    let and_result = bs1.clone()
+    and_result.and_in_place(bs2)
+    h.assert_true(and_result == and_expected)
+
+    h.log("or_in_place() result matches op_or")
+    let or_expected = bs1.op_or(bs2)
+    let or_result = bs1.clone()
+    or_result.or_in_place(bs2)
+    h.assert_true(or_result == or_expected)
+
+    h.log("xor_in_place() result matches op_xor")
+    let xor_expected = bs1.op_xor(bs2)
+    let xor_result = bs1.clone()
+    xor_result.xor_in_place(bs2)
+    h.assert_true(xor_result == xor_expected)
+
+    h.log("and_not_in_place() result matches and_not")
+    let anot_expected = bs1.and_not(bs2)
+    let anot_result = bs1.clone()
+    anot_result.and_not_in_place(bs2)
+    h.assert_true(anot_result == anot_expected)
+
+    h.log("and_in_place() known value: 0b_11110000 AND 0b_10101010 = 0b_10100000")
+    let a1 = try BitMap.from_string(s1)? else BitMap end
+    a1.and_in_place(bs2)
+    h.assert_true(a1.formatted_string() == "0b_10100000")
+
+    h.log("or_in_place() known value: 0b_11110000 OR 0b_10101010 = 0b_11111010")
+    let a2 = try BitMap.from_string(s1)? else BitMap end
+    a2.or_in_place(bs2)
+    h.assert_true(a2.formatted_string() == "0b_11111010")
+
+    h.log("xor_in_place() known value: 0b_11110000 XOR 0b_10101010 = 0b_01011010")
+    let a3 = try BitMap.from_string(s1)? else BitMap end
+    a3.xor_in_place(bs2)
+    h.assert_true(a3.formatted_string() == "0b_01011010")
+
+    h.log("and_not_in_place() known value: 0b_11110000 AND NOT 0b_10101010 = 0b_01010000")
+    let a4 = try BitMap.from_string(s1)? else BitMap end
+    a4.and_not_in_place(bs2)
+    h.assert_true(a4.formatted_string() == "0b_01010000")
+
+    h.log("and_in_place() on empty this is a no-op")
+    let empty = BitMap(0, 0)
+    empty.and_in_place(bs1)
+    h.assert_true(empty.is_empty())
+
+    h.log("and_not_in_place() on empty this is a no-op")
+    let empty2 = BitMap(0, 0)
+    empty2.and_not_in_place(bs1)
+    h.assert_true(empty2.is_empty())
+
+    h.log("xor_in_place() with itself = all zeros")
+    let a5 = try BitMap.from_string(s1)? else BitMap end
+    a5.xor_in_place(a5.clone())
+    h.assert_true(a5.is_empty())
+
+    h.log("or_in_place() with itself = identity")
+    let a6 = try BitMap.from_string(s2)? else BitMap end
+    let a6_clone = a6.clone()
+    a6.or_in_place(a6.clone())
+    h.assert_true(a6 == a6_clone)
+
+    h.log("and_in_place() with non-overlapping ranges = empty")
+    let lo = BitMap(0, 64)
+    lo.set_range_in_place(0, 32)
+    let hi = BitMap(0, 64)
+    hi.set_range_in_place(32, 64)
+    lo.and_in_place(hi)
+    h.assert_true(lo.is_empty())
+
+    h.log("or_in_place() with non-overlapping ranges = union")
+    let lo2 = BitMap(0, 64)
+    lo2.set_range_in_place(0, 32)
+    let hi2 = BitMap(0, 64)
+    hi2.set_range_in_place(32, 64)
+    lo2.or_in_place(hi2)
+    h.assert_true(lo2.cardinality() == 64)
+
+    h.log("xor_in_place() with non-overlapping ranges = union")
+    let lo3 = BitMap(0, 64)
+    lo3.set_range_in_place(0, 32)
+    let hi3 = BitMap(0, 64)
+    hi3.set_range_in_place(32, 64)
+    lo3.xor_in_place(hi3)
+    h.assert_true(lo3.cardinality() == 64)
+
+
+class iso _TestCompactFull is UnitTest
+  """
+  Tests for compact() on non-empty bitmaps. These tests document the correct
+  expected behavior: compact() must preserve all set bits while reducing the
+  internal storage footprint.
+  """
+  fun name(): String =>
+    "bits/bitmap/compact non-empty"
+
+  fun apply(h: TestHelper) =>
+    h.log("compact() preserves bits for a single-word bitmap")
+    let bs1 = BitMap(0, 64)
+    bs1.set(0)
+    bs1.set(63)
+    let card1 = bs1.cardinality()
+    bs1.compact()
+    h.assert_true(bs1.cardinality() == card1)
+    h.assert_true(try bs1.min()? == 0 else false end)
+    h.assert_true(try bs1.max()? == 63 else false end)
+
+    h.log("compact() preserves cardinality for bits in words 0 and 1")
+    let bs2 = BitMap(0, 128)
+    bs2.set(10)
+    bs2.set(100)
+    let card2 = bs2.cardinality()
+    bs2.compact()
+    h.assert_true(bs2.cardinality() == card2,
+      "compact() must preserve all " + card2.string() + " bits")
+
+    h.log("compact() preserves min and max after compaction")
+    let bs3 = BitMap(0, 192)
+    bs3.set(10)
+    bs3.set(150)
+    let min3 = try bs3.min()? else USize.max_value() end
+    let max3 = try bs3.max()? else 0 end
+    bs3.compact()
+    h.assert_true(try bs3.min()? == min3 else false end,
+      "compact() must preserve min bit at " + min3.string())
+    h.assert_true(try bs3.max()? == max3 else false end,
+      "compact() must preserve max bit at " + max3.string())
+
+    h.log("compact() preserves all bits in a three-word bitmap")
+    let bs4 = BitMap(0, 256)
+    bs4.set(10)
+    bs4.set(100)
+    bs4.set(150)
+    let card4 = bs4.cardinality()
+    bs4.compact()
+    h.assert_true(bs4.cardinality() == card4,
+      "compact() must preserve all " + card4.string() + " bits")
+
+    h.log("compact() reduces size when leading zero words are present")
+    let bs5 = BitMap(0, 256)
+    bs5.set(200)
+    bs5.set(250)
+    h.assert_true(bs5.size() == 256)
+    bs5.compact()
+    h.assert_true(bs5.size() <= 64,
+      "compact() should reduce size from 256 to at most 64")
+    h.assert_true(bs5.cardinality() == 2,
+      "compact() must preserve both bits at 200 and 250")
+
+    h.log("compact() on empty bitmap leaves bitmap empty")
+    let bs6 = BitMap(0, 256)
+    bs6.compact()
+    h.assert_true(bs6.is_empty())
+    h.assert_true(bs6.size() == 0)
+
+    h.log("compact() is idempotent: compacting twice same as compacting once")
+    let bs7 = BitMap(0, 128)
+    bs7.set(5)
+    bs7.set(70)
+    bs7.compact()
+    let card7 = bs7.cardinality()
+    let min7 = try bs7.min()? else USize.max_value() end
+    let max7 = try bs7.max()? else 0 end
+    bs7.compact()
+    h.assert_true(bs7.cardinality() == card7)
+    h.assert_true(try bs7.min()? == min7 else false end)
+    h.assert_true(try bs7.max()? == max7 else false end)
+
+
+class iso _TestApplyOutOfBounds is UnitTest
+  """
+  Tests that apply() (the [] operator) returns false for indices outside the
+  bitmap's current [_low, _high) range, and true/false for indices in range.
+  """
+  fun name(): String =>
+    "bits/bitmap/apply out-of-bounds"
+
+  fun apply(h: TestHelper) =>
+    h.log("apply() on empty BitMap(0,0) always returns false")
+    let bs0 = BitMap(0, 0)
+    h.assert_false(bs0(0))
+    h.assert_false(bs0(100))
+
+    h.log("apply() on BitMap(64, 128): below _low returns false")
+    let bs1 = BitMap(64, 128)
+    bs1.set(64)
+    bs1.set(127)
+    h.assert_false(bs1(0))
+    h.assert_false(bs1(63))
+
+    h.log("apply() on BitMap(64, 128): at _high (exclusive) returns false")
+    h.assert_false(bs1(128))
+    h.assert_false(bs1(200))
+
+    h.log("apply() on BitMap(64, 128): in-range returns correct value")
+    h.assert_true(bs1(64))
+    h.assert_true(bs1(127))
+    h.assert_false(bs1(65))
+    h.assert_false(bs1(126))
+
+    h.log("apply() just below and at _low boundary")
+    let bs2 = BitMap(10, 20)
+    bs2.set(10)
+    h.assert_false(bs2(9))
+    h.assert_true(bs2(10))
+    h.assert_false(bs2(20))
+
+    h.log("apply() is false for unset bit within range")
+    let bs3 = BitMap(0, 64)
+    bs3.set(32)
+    h.assert_false(bs3(31))
+    h.assert_true(bs3(32))
+    h.assert_false(bs3(33))
+
+    h.log("update() outside current range extends bitmap")
+    let bs4 = BitMap(0, 64)
+    bs4(100) = true
+    h.assert_true(bs4(100))
+    h.assert_true(bs4.cardinality() == 1)
+
+    h.log("flip() outside current range extends bitmap and sets bit")
+    let bs5 = BitMap(0, 64)
+    bs5.flip(200)
+    h.assert_true(bs5(200))
+    h.assert_true(bs5.cardinality() == 1)
+
+
+class iso _TestFromStringEdge is UnitTest
+  """
+  Edge case tests for from_string(), supplementing the basic coverage in
+  _TestCreation.
+  """
+  fun name(): String =>
+    "bits/bitmap/from_string edge cases"
+
+  fun apply(h: TestHelper) =>
+    h.log("from_string() with invalid digit '2' raises error")
+    h.assert_error({() ? => BitMap.from_string("0b_1102")?})
+
+    h.log("from_string() with space character raises error")
+    h.assert_error({() ? => BitMap.from_string("0b 1010")?})
+
+    h.log("from_string() with only separators produces empty bitmap")
+    let bs1 = try BitMap.from_string("0b___")? else BitMap(0, 1) end
+    h.assert_true(bs1.is_empty())
+
+    h.log("from_string() with multiple consecutive separators is valid")
+    let bs2 = try BitMap.from_string("0b__1__0__")? else BitMap end
+    h.assert_true(bs2.cardinality() == 1)
+
+    h.log("from_string() with all 1s: 0b_11111111")
+    let bs3 = try BitMap.from_string("0b_11111111")? else BitMap end
+    h.assert_true(bs3.cardinality() == 8)
+    h.assert_true(try bs3.min()? == 0 else false end)
+    h.assert_true(try bs3.max()? == 7 else false end)
+
+    h.log("from_string() with all 0s: 0b_00000000")
+    let bs4 = try BitMap.from_string("0b_00000000")? else BitMap(0, 1) end
+    h.assert_true(bs4.is_empty())
+
+    h.log("from_string() round-trip: from_string -> formatted_string preserves bits")
+    let s = "0b_10110101"
+    let bs5 = try BitMap.from_string(s)? else BitMap end
+    h.assert_true(bs5.formatted_string() == s)
+
+    h.log("from_string() with 64-bit value (single word exactly)")
+    let s64 = "0b_11111111_11111111_11111111_11111111_11111111_11111111_11111111_11111111"
+    let bs6 = try BitMap.from_string(s64)? else BitMap end
+    h.assert_true(bs6.cardinality() == 64)
+    h.assert_true(try bs6.min()? == 0 else false end)
+    h.assert_true(try bs6.max()? == 63 else false end)
+
+    h.log("from_string() with 65-bit value (spans two words)")
+    let bs7 = try
+      BitMap.from_string(
+        "0b_1_11111111_11111111_11111111_11111111_11111111_11111111_11111111_11111111")?
+    else
+      BitMap
+    end
+    h.assert_true(bs7.cardinality() == 65)
+    h.assert_true(try bs7.min()? == 0 else false end)
+    h.assert_true(try bs7.max()? == 64 else false end)
+
+    h.log("from_string() single bit: '0b1' sets bit 0")
+    let bs8 = try BitMap.from_string("0b1")? else BitMap end
+    h.assert_true(bs8.cardinality() == 1)
+    h.assert_true(try bs8.min()? == 0 else false end)
+
+    h.log("from_string() single bit: '0b10' sets bit 1 only")
+    let bs9 = try BitMap.from_string("0b10")? else BitMap end
+    h.assert_true(bs9.cardinality() == 1)
+    h.assert_true(try bs9.min()? == 1 else false end)
 

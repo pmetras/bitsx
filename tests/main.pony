@@ -13,3 +13,4 @@ actor Main is TestList
     PrivateBitSetTests.tests(test)
     PrivateBitRLETests.tests(test)
     ArtTreeTests.tests(test)
+    ReproduceBugTests.tests(test)

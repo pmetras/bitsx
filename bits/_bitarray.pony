@@ -16,8 +16,11 @@ class ref _BitArray
 
   Limited to maximum 4096 entries. When this limit is exceeded, meaning that the
   set of `true` bits is becoming dense, the container data structure is converted
-  from `_BitArray` to a more storage efficient data structure.
+  from `_BitArray` to a more storage efficient data structure when used in the
+  `BitSet` data structure. By itself, there is nothing that prevent the `_BitArray`
+  to contain temporarily more than 4096 entries.
   """
+
   let _base: USize
     """
     The base index of the interval `[N, M)` that the `BitArray` uses to store
@@ -29,22 +32,24 @@ class ref _BitArray
     The array that contains the indices of the sparse set of bits.
     """
 
-  new ref create(base: USize) =>
+  new ref create(base: USize, len: USize = 0) =>
     """
     Create an empty `_BitArray` to store bits in the interval
-    `[2^16 * base, 2^16 * (base + 1))`.
+    `[2^16 * base, 2^16 * (base + 1))`. Reserve memory for `len` entries.
 
     Subsequent bit operations on this `_BitArray` must be with indices having
     the same base else an error is raised.
     """
     _base = base
-    _bits = Array[U16].create()
+    _bits = Array[U16].create(len)
+
 
   fun _ensure(index: USize) =>
     """
     Checks that `_BitArray` contracts are respected:
     * A new bit `index` that we access through the `_BitArray` must be in the
     open interval `[2^16 * _base, 2^16 * (_base + 1))`.
+    * The size of the `_BitArray` must be less than `_Bits.bitrange_min_capacity()`.
     """
     try
       Assert((index >= _Bits.get_index(_base, 0)) and
@@ -53,7 +58,12 @@ class ref _BitArray
             " in _BitArray interval [" + _Bits.get_index(_base, 0).string() + ", " +
             _Bits.get_index(_base + 1, 0).string() + "). Check the code...",
             true)?
+
+      Assert(size() < _Bits.bitrange_min_capacity(),
+            "[_BitArray._ensure] The _BitArray is over-capacity and the container" +
+            " must be transformed to another type")?
     end
+
 
   fun _values(): Iterator[U16] =>
     """
@@ -69,6 +79,7 @@ class ref _BitArray
     """
     _base
 
+
   fun size(): USize =>
     """
     Get the number of bits stored in the `_BitArray`. Can be checked to see if
@@ -76,7 +87,8 @@ class ref _BitArray
     the size is also the cardinality.
     """
     _bits.size()
-  
+
+
   fun cardinality(): USize =>
     """
     Get the number of bits set in the `_BitArray`. In this type of container,
@@ -84,11 +96,27 @@ class ref _BitArray
     """
     _bits.size()
 
+
   fun is_empty(): Bool =>
     """
     Check if the `_BitArray` has any bits set and return `true` if empty.
     """
     _bits.size() == 0
+
+
+  fun min(): USize ? =>
+    """
+    Returns the index of the lowest bit set in the `_BitArray`. If empty, raises an error.
+    """
+    _Bits.get_index(_base, _bits(0)?)
+
+
+  fun max(): USize ? =>
+    """
+    Returns the index of the highest bit set in the `_BitArray`. If empty, raises an error.
+    """
+    _Bits.get_index(_base, _bits(_bits.size() - 1)?)
+
 
   fun ref set(index: USize): Bool =>
     """
@@ -103,11 +131,14 @@ class ref _BitArray
     | (let loc: USize, true) => true
     | (let loc: USize, _) =>
       try
-        // TODO: We must check capacity in case we need to convert data structure
+        // TODO: Must we check capacity in case we need to convert data structure?
+        // That's already done in the _ensure call but it does not signal that the
+        // _BitArray is full.
         _bits.insert(loc, rel_index)?
       end
       false
     end
+
 
   fun ref flip(index: USize): Bool =>
     """
@@ -132,6 +163,7 @@ class ref _BitArray
       true
     end
 
+
   fun ref unset(index: USize): Bool =>
     """
     Clear the value of the bit at `index`. Returns the previous value of the bit.
@@ -150,9 +182,10 @@ class ref _BitArray
       false
     end
 
+
   fun apply(index: USize): Bool =>
     """
-    Returns true if the entry was found, false otherwise.
+    Returns `true` if the entry was found, `false` otherwise.
     
     Note that `index` is the absolute index in the set and not the relative index
     to `_base` in the `_BitArray`.
@@ -162,6 +195,7 @@ class ref _BitArray
     (let _, let found) = BinarySearch.apply[U16, U16](rel_index, _bits, {(x: U16): U16 => x})
     found
 
+
   fun ref set_range(from: USize, to: USize) =>
     """
     Set all bits in the open range `[from, to)`.
@@ -169,9 +203,13 @@ class ref _BitArray
     Uses a single merge pass over the existing sorted array and the range,
     producing a new sorted array in O(n + m) instead of O(m * n).
     """
-    if from >= to then return end
+    if from >= to then
+      return
+    end
+
     _ensure(from)
     _ensure(to - 1)
+
     let base_offset = _Bits.get_index(_base, 0)
     let rel_from: USize = from - base_offset
     let rel_to: USize = to - base_offset
@@ -206,9 +244,8 @@ class ref _BitArray
     end
 
     _bits.clear()
-    for v in result.values() do
-      _bits.push(v)
-    end
+    _bits.append(result)
+
 
   fun ref unset_range(from: USize, to: USize) =>
     """
@@ -249,9 +286,8 @@ class ref _BitArray
     end
 
     _bits.clear()
-    for v in result.values() do
-      _bits.push(v)
-    end
+    _bits.append(result)
+
 
   fun ref flip_range(from: USize, to: USize) =>
     """
@@ -297,19 +333,27 @@ class ref _BitArray
     end
 
     _bits.clear()
-    for v in result.values() do
-      _bits.push(v)
-    end
+    _bits.append(result)
+
+
+  fun ref _push_sorted(v: U16) =>
+    """
+    Append `v` to the backing array without a binary search. Only valid when
+    `v` is greater than or equal to all existing entries, i.e. when the caller
+    is inserting values in ascending order from an already-sorted source such
+    as a `_BitRLE` run expansion.
+    """
+    _bits.push(v)
+
 
   fun clone(): _BitArray ref^ =>
     """
     Create a deep copy of this `_BitArray` with the same base and bits.
     """
-    let twin = _BitArray.create(_base)
-    for v in _bits.values() do
-      twin._bits.push(v)
-    end
+    let twin = _BitArray.create(_base, size())
+    twin._bits.append(_bits)
     twin
+
 
   fun _to_bitmap(): BitMap ref^ =>
     """
@@ -324,17 +368,127 @@ class ref _BitArray
     end
     bm
 
+
+  // - Predicates ---------------------------------------------------------------
+
+  fun is_subset(that: _Container box): Bool =>
+    """
+    Returns `true` if all bits set in `this` container are also set in `that`.
+    """
+    match that
+    | let ba: _BitArray box =>
+      // Two-pointer merge on sorted U16 arrays
+      if size() > ba.size() then return false end
+      var i: USize = 0
+      var j: USize = 0
+      while (i < _bits.size()) and (j < ba._bits.size()) do
+        try
+          let a = _bits(i)?
+          let b = ba._bits(j)?
+          if a < b then
+            return false
+          elseif a == b then
+            i = i + 1
+            j = j + 1
+          else
+            j = j + 1
+          end
+        end
+      end
+      i == _bits.size()
+    | let br: _BitRange box =>
+      for rel in _bits.values() do
+        if not br(_Bits.get_index(_base, rel)) then
+          return false
+        end
+      end
+      true
+    | let rle: _BitRLE box =>
+      for rel in _bits.values() do
+        if not rle(_Bits.get_index(_base, rel)) then
+          return false
+        end
+      end
+      true
+    end
+
+
+  fun is_equal(that: _Container box): Bool =>
+    """
+    Returns `true` if both containers have the same bits set.
+    """
+    if cardinality() != that.cardinality() then return false end
+    match that
+    | let ba: _BitArray box =>
+      var i: USize = 0
+      while i < _bits.size() do
+        try
+          if _bits(i)? != ba._bits(i)? then return false end
+        end
+        i = i + 1
+      end
+      true
+    else
+      // For other types, since cardinality is the same, subset implies equality
+      is_subset(that)
+    end
+
+
+  fun intersects(that: _Container box): Bool =>
+    """
+    Returns `true` if at least one bit is set in both containers.
+    """
+    match that
+    | let ba: _BitArray box =>
+      var i: USize = 0
+      var j: USize = 0
+      while (i < _bits.size()) and (j < ba._bits.size()) do
+        try
+          let a = _bits(i)?
+          let b = ba._bits(j)?
+          if a < b then
+            i = i + 1
+          elseif a > b then
+            j = j + 1
+          else
+            return true
+          end
+        end
+      end
+      false
+    | let br: _BitRange box =>
+      for rel in _bits.values() do
+        if br(_Bits.get_index(_base, rel)) then return true end
+      end
+      false
+    | let rle: _BitRLE box =>
+      for rel in _bits.values() do
+        if rle(_Bits.get_index(_base, rel)) then return true end
+      end
+      false
+    end
+
+
+  fun invert(): _Container =>
+    """
+    Flip all bits in the container interval `[2^16 * _base, 2^16 * (_base + 1))`.
+    """
+    let bm = _to_bitmap()
+    bm.not_in_place()
+    _wrap_bitmap(bm)
+
+
   // - Container-level set algebra -----------------------------------------------
 
   fun op_or(that: _Container box): _Container =>
     """
-    Union of this container with `that`. Returns the merged container, choosing
+    Union of `this` container with `that`. Returns the merged container, choosing
     `_BitArray` or `_BitRange` based on result cardinality.
     """
     match that
     | let ba: _BitArray box =>
       // Merge two sorted U16 arrays (union)
-      let result = _BitArray.create(_base)
+      let result = _BitArray.create(_base, size() + ba.size())
       var i: USize = 0
       var j: USize = 0
       while (i < _bits.size()) and (j < ba._bits.size()) do
@@ -381,14 +535,15 @@ class ref _BitArray
       _wrap_bitmap(bm)
     end
 
+
   fun op_and(that: _Container box): _Container =>
     """
-    Intersection of this container with `that`. Returns the merged container.
+    Intersection of `this` container with `that`. Returns the merged container.
     """
     match that
     | let ba: _BitArray box =>
       // Intersect two sorted U16 arrays
-      let result = _BitArray.create(_base)
+      let result = _BitArray.create(_base, size().min(ba.size()))
       var i: USize = 0
       var j: USize = 0
       while (i < _bits.size()) and (j < ba._bits.size()) do
@@ -409,7 +564,7 @@ class ref _BitArray
       result
     | let br: _BitRange box =>
       // Filter: keep only entries present in the bitmap
-      let result = _BitArray.create(_base)
+      let result = _BitArray.create(_base, size())
       for rel in _bits.values() do
         let abs_idx = _Bits.get_index(_base, rel)
         if br(abs_idx) then
@@ -419,7 +574,7 @@ class ref _BitArray
       result
     | let rle: _BitRLE box =>
       // Filter: keep only entries present in the RLE
-      let result = _BitArray.create(_base)
+      let result = _BitArray.create(_base, size())
       for rel in _bits.values() do
         let abs_idx = _Bits.get_index(_base, rel)
         if rle(abs_idx) then
@@ -429,14 +584,15 @@ class ref _BitArray
       result
     end
 
+
   fun op_xor(that: _Container box): _Container =>
     """
-    Symmetric difference of this container with `that`.
+    Symmetric difference of `this` container with `that`.
     """
     match that
     | let ba: _BitArray box =>
       // Symmetric difference of two sorted U16 arrays
-      let result = _BitArray.create(_base)
+      let result = _BitArray.create(_base, size() + ba.size())
       var i: USize = 0
       var j: USize = 0
       while (i < _bits.size()) and (j < ba._bits.size()) do
@@ -482,14 +638,15 @@ class ref _BitArray
       _wrap_bitmap(bm)
     end
 
+
   fun op_and_not(that: _Container box): _Container =>
     """
-    Subtraction: elements in this but not in `that`.
+    Subtraction: elements in `this` but not in `that`.
     """
     match that
     | let ba: _BitArray box =>
       // Remove entries present in `that` from sorted array
-      let result = _BitArray.create(_base)
+      let result = _BitArray.create(_base, size())
       var i: USize = 0
       var j: USize = 0
       while (i < _bits.size()) and (j < ba._bits.size()) do
@@ -516,7 +673,7 @@ class ref _BitArray
       result
     | let br: _BitRange box =>
       // Filter: keep only entries NOT present in the bitmap
-      let result = _BitArray.create(_base)
+      let result = _BitArray.create(_base, size())
       for rel in _bits.values() do
         let abs_idx = _Bits.get_index(_base, rel)
         if not br(abs_idx) then
@@ -526,7 +683,7 @@ class ref _BitArray
       result
     | let rle: _BitRLE box =>
       // Filter: keep only entries NOT present in the RLE
-      let result = _BitArray.create(_base)
+      let result = _BitArray.create(_base, size())
       for rel in _bits.values() do
         let abs_idx = _Bits.get_index(_base, rel)
         if not rle(abs_idx) then
@@ -535,6 +692,7 @@ class ref _BitArray
       end
       result
     end
+
 
   fun _result_as_bitrange(ba: _BitArray box): _BitRange ref^ =>
     """
@@ -546,6 +704,7 @@ class ref _BitArray
     end
     br
 
+
   fun _wrap_bitmap(bm: BitMap ref): _Container =>
     """
     Wrap a `BitMap` result in the appropriate container type based on
@@ -553,7 +712,7 @@ class ref _BitArray
     """
     let card = bm.cardinality()
     if card < _Bits.bitarray_max_capacity() then
-      let result = _BitArray.create(_base)
+      let result = _BitArray.create(_base, card)
       for k in bm.keys() do
         result._bits.push(_Bits.get_rel_index(k))
       end
@@ -565,6 +724,7 @@ class ref _BitArray
       end
       br
     end
+
 
   fun keys(): Iterator[USize] =>
     """
@@ -597,11 +757,13 @@ class _BitArrayKeyIterator is Iterator[USize]
     _it = bs._values()
     _base = bs.get_base()
 
+
   fun ref has_next(): Bool =>
     """
     Test is another bit element is available in the iterator.
     """
     _it.has_next()
+
 
   fun ref next(): USize ? =>
     """

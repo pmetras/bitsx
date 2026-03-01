@@ -4,6 +4,7 @@ use "../stdlib/algorithms"
 use "../stdlib/collections"
 use "../stdlib/assert"
 
+
 type _Container is (_BitArray | _BitRange | _BitRLE)
   """
   The types of bit containers that the current `BitSet` implementation is able to
@@ -25,7 +26,13 @@ class ref BitSet
 
   Bits in the `BitSet` are stored in a collection of containers that are small
   enough to fit in CPU cache, so we can do operations on multiple **slices** of
-  `BitSet`.
+  `BitSet`. The containers are of different types depending on the number of bits
+  set in the container. For example, if only 2 bits are set in a container, it's
+  more efficient to store them as an array with the position of these bits, while
+  if half the bits in the container range are set, it's easier to store these
+  bits in a bitmap. Each range of bits in the `BitSet` are managed by one of the
+  three container types (`_BitArray`, `_BitRange` or `_BitRLE`). The type of
+  container of a range of bits can change depending on the bit operations executed.
   """
 
   let _containers: ArtTree[_Container]
@@ -35,11 +42,28 @@ class ref BitSet
     lookup independent of container count.
     """
 
-  new create() =>
+  let _capacity_hint: USize
+    """
+    Per-container capacity hint derived from the `len` argument passed to
+    `create`. Capped at `_Bits.bitarray_max_capacity()` because larger values
+    are handled by `_BitRange` (fixed-size) or `_BitRLE` (run-count bounded).
+    Passed to `_BitArray.create` to pre-allocate the backing array and avoid
+    resize cycles when many bits are set within a single 2^16 interval.
+    """
+
+  new create(len: USize = 0) =>
     """
     Construct a new empty `BitSet`.
+
+    The optional `len` argument is a hint for the expected number of bits per
+    container interval (2^16-wide). When non-zero it pre-allocates the backing
+    array of newly created `_BitArray` containers, reducing reallocations during
+    bulk inserts. Values above `_Bits.bitarray_max_capacity()` are clamped
+    because denser intervals use `_BitRange` (fixed 8 KB) regardless.
     """
     _containers = ArtTree[_Container].create()
+    _capacity_hint = len.min(_Bits.bitarray_max_capacity())
+
 
   fun apply(index: USize): Bool =>
     """
@@ -53,6 +77,7 @@ class ref BitSet
     else
       false
     end
+
 
   fun ref set(index: USize): Bool =>
     """
@@ -71,11 +96,12 @@ class ref BitSet
     else
       // We need to create a new container. The more size+performance efficient
       // when there is only 1 bit is `_BitArray`.
-      let new_container = _new_container[_BitArray](base)
+      let new_container = _new_container[_BitArray](base, _capacity_hint)
       new_container.set(index)
       _store_container(new_container)
       false
     end
+
 
   fun ref flip(index: USize): Bool =>
     """
@@ -94,11 +120,12 @@ class ref BitSet
     else
       // We need to create a new container. The more size+performance efficient
       // when there is only 1 bit is `_BitArray`.
-      let new_container = _new_container[_BitArray](base)
+      let new_container = _new_container[_BitArray](base, _capacity_hint)
       new_container.flip(index)
       _store_container(new_container)
       false
     end
+
 
   fun ref unset(index: USize): Bool =>
     """
@@ -118,22 +145,25 @@ class ref BitSet
       true
     end
 
+
   fun _new_container[C: _Container](base: USize, nb_bits: USize = 1): _Container =>
     """
     Create a new container of recommended `C` type, but the function heuristic
     could decide to return another type. `nb_bits` is the number of bits that
-    we plan to store in that container in the next operations.
+    we plan to store in that container in the next operations. It is forwarded
+    to `_BitArray.create` as a pre-allocation hint for the backing array.
     """
     iftype C <: _BitArray then
-      _BitArray.create(base)
+      _BitArray.create(base, nb_bits)
     elseif C <: _BitRange then
       _BitRange.create(base)
     elseif C <: _BitRLE then
       _BitRLE.create(base)
     else
       Debug("[BitSet._new_container] Invalid type of container. Returning _BitArray for now...")
-      _BitArray.create(base)
+      _BitArray.create(base, nb_bits)
     end
+
 
   fun _get_container(base: USize): ((this->_Container | None), Bool) =>
     """
@@ -145,6 +175,7 @@ class ref BitSet
     | None => (None, false)
     end
 
+
   fun ref _store_container(container: _Container) =>
     """
     Stores the given `container` into the ART, replacing the previous container
@@ -152,6 +183,7 @@ class ref BitSet
     """
     let base = container.get_base()
     _containers.insert(base, container)
+
 
   fun ref _delete_container(container: _Container) ? =>
     """
@@ -167,13 +199,14 @@ class ref BitSet
             " not present in collection; can't remove it")?
     end
 
+
   fun ref _convert[C: _Container](container: _Container): _Container =>
     """
     Change the structure of the `container` parameter to become another type of
     container `C`.
     """
     let base = container.get_base()
-    let result = _new_container[C](base)
+    let result = _new_container[C](base, container.cardinality())
     // For range conversions, try to use set_range when source is _BitRLE
     match container
     | let rle: _BitRLE box =>
@@ -190,6 +223,7 @@ class ref BitSet
       result.set(i)
     end
     result
+
 
   fun ref _restructure(container: _Container): (_Container | None) =>
     """
@@ -248,6 +282,7 @@ class ref BitSet
     end
     container
 
+
   fun _clone_container(c: _Container box): _Container =>
     """
     Create a deep copy of a container. Used by set algebra operations that need
@@ -259,6 +294,7 @@ class ref BitSet
     | let rle: _BitRLE box => rle.clone()
     end
 
+
   fun ref _replace_containers(new_cs: Array[_Container] ref) =>
     """
     Replace the contents of the ART with the elements from `new_cs`.
@@ -269,6 +305,7 @@ class ref BitSet
       _containers.insert(c.get_base(), c)
     end
 
+
   // - Query methods (HashSet-compatible) ----------------------------------------
 
   fun contains(index: USize): Bool =>
@@ -277,15 +314,19 @@ class ref BitSet
     """
     apply(index)
 
+
   fun cardinality(): USize =>
     """
     Returns the total number of bits set across all containers.
     """
     var total: USize = 0
-    for container in _collect_containers().values() do
-      total = total + container.cardinality()
+    for k in _containers.keys() do
+      match _containers.get(k)
+      | let c: _Container box => total = total + c.cardinality()
+      end
     end
     total
+
 
   fun size(): USize =>
     """
@@ -293,17 +334,48 @@ class ref BitSet
     """
     cardinality()
 
+
   fun is_empty(): Bool =>
     """
     Returns `true` if the `BitSet` contains no set bits.
     """
     _containers.size() == 0
 
+
   fun ref clear() =>
     """
     Remove all elements from the `BitSet`.
     """
     _containers.clear()
+
+
+  fun min(): USize ? =>
+    """
+    Returns the index of the lowest bit set in the `BitSet`. If empty, raises an error.
+    """
+    let keys_iter = _containers.keys()
+    if not keys_iter.has_next() then error end
+    let first_key = keys_iter.next()?
+    match _containers.get(first_key)
+    | let c: _Container box => c.min()?
+    else
+      error
+    end
+
+
+  fun max(): USize ? =>
+    """
+    Returns the index of the highest bit set in the `BitSet`. If empty, raises an error.
+    """
+    let keys_iter = _containers.rkeys()
+    if not keys_iter.has_next() then error end
+    let last_key = keys_iter.next()?
+    match _containers.get(last_key)
+    | let c: _Container box => c.max()?
+    else
+      error
+    end
+
 
   // - Iteration ----------------------------------------------------------------
 
@@ -314,6 +386,7 @@ class ref BitSet
     """
     _BitSetKeyIterator(this, forward)
 
+
   // - Range operations ---------------------------------------------------------
 
   fun ref set_range_in_place(from: USize, to: USize) =>
@@ -321,6 +394,7 @@ class ref BitSet
     Set all bits in the open range `[from, to)`. Alias for `set_range`.
     """
     set_range(from, to)
+
 
   fun ref set_range(from: USize, to: USize) =>
     """
@@ -334,22 +408,30 @@ class ref BitSet
       let interval_high = _Bits.get_index(base + 1, 0)
       let clamped_from = from.max(interval_low)
       let clamped_to = to.min(interval_high)
-      match _get_container(base)
-      | (let container: _Container, true) =>
-        container.set_range(clamped_from, clamped_to)
-        _restructure(container)
+      
+      if (clamped_from == interval_low) and (clamped_to == interval_high) then
+        let br = _BitRange.create(base)
+        br.set_range(interval_low, interval_high)
+        _store_container(br)
       else
-        let new_container = _new_container[_BitArray](base)
-        new_container.set_range(clamped_from, clamped_to)
-        _store_container(new_container)
-        // Restructure the newly stored container in case it exceeded capacity
         match _get_container(base)
         | (let container: _Container, true) =>
+          container.set_range(clamped_from, clamped_to)
           _restructure(container)
+        else
+          let range_size = clamped_to - clamped_from
+          let new_container = _new_container[_BitArray](base, range_size)
+          new_container.set_range(clamped_from, clamped_to)
+          _store_container(new_container)
+          // Restructure might be needed if clamped range is large
+          match _get_container(base)
+          | (let c: _Container, true) => _restructure(c)
+          end
         end
       end
       base = base + 1
     end
+
 
   fun ref unset_range(from: USize, to: USize) =>
     """
@@ -363,13 +445,19 @@ class ref BitSet
       let interval_high = _Bits.get_index(base + 1, 0)
       let clamped_from = from.max(interval_low)
       let clamped_to = to.min(interval_high)
-      match _get_container(base)
-      | (let container: _Container, true) =>
-        container.unset_range(clamped_from, clamped_to)
-        _restructure(container)
+      
+      if (clamped_from == interval_low) and (clamped_to == interval_high) then
+        _containers.delete(base)
+      else
+        match _get_container(base)
+        | (let container: _Container, true) =>
+          container.unset_range(clamped_from, clamped_to)
+          _restructure(container)
+        end
       end
       base = base + 1
     end
+
 
   fun ref flip_range(from: USize, to: USize) =>
     """
@@ -383,21 +471,74 @@ class ref BitSet
       let interval_high = _Bits.get_index(base + 1, 0)
       let clamped_from = from.max(interval_low)
       let clamped_to = to.min(interval_high)
-      match _get_container(base)
-      | (let container: _Container, true) =>
-        container.flip_range(clamped_from, clamped_to)
-        _restructure(container)
-      else
-        let new_container = _new_container[_BitArray](base)
-        new_container.flip_range(clamped_from, clamped_to)
-        _store_container(new_container)
+      
+      if (clamped_from == interval_low) and (clamped_to == interval_high) then
         match _get_container(base)
         | (let container: _Container, true) =>
+          let inverted = container.invert()
+          _store_container(inverted)
+          _restructure(inverted)
+        else
+          let br = _BitRange.create(base)
+          br.set_range(interval_low, interval_high)
+          _store_container(br)
+        end
+      else
+        match _get_container(base)
+        | (let container: _Container, true) =>
+          container.flip_range(clamped_from, clamped_to)
           _restructure(container)
+        else
+          let range_size = clamped_to - clamped_from
+          let new_container = _new_container[_BitArray](base, range_size)
+          new_container.flip_range(clamped_from, clamped_to)
+          _store_container(new_container)
+          match _get_container(base)
+          | (let c: _Container, true) =>
+            _restructure(c)
+          end
         end
       end
       base = base + 1
     end
+
+
+  fun get_range(from: USize, to: USize): BitSet^ =>
+    """
+    Create a new `BitSet` containing only the bits with indices in the open
+    range `[from, to)`. Bits from this set that fall outside that range are not
+    included. Returns an empty `BitSet` if `from >= to`, consistent with all
+    other range operations.
+
+    Example:
+    ```pony
+    let bs = BitSet
+    bs.set_range(10, 30)
+    let sub = bs.get_range(15, 25)
+    // sub contains bits 15..24 only
+    ```
+    """
+    let result = BitSet
+    if from >= to then return result end
+
+    var base = _Bits.get_base(from)
+    let last_base = _Bits.get_base(to - 1)
+    while base <= last_base do
+      match _get_container(base)
+      | (let container: _Container box, true) =>
+        let interval_low  = _Bits.get_index(base, 0)
+        let interval_high = _Bits.get_index(base + 1, 0)
+        let cloned = _clone_container(container)
+        cloned.unset_range(interval_low, from.max(interval_low))
+        cloned.unset_range(to.min(interval_high), interval_high)
+        if not cloned.is_empty() then
+          result._containers.insert(base, cloned)
+        end
+      end
+      base = base + 1
+    end
+    result
+
 
   // - Clone --------------------------------------------------------------------
 
@@ -406,11 +547,12 @@ class ref BitSet
     Deep copy of the `BitSet`. Clones each container directly rather than
     iterating individual bits.
     """
-    let r = BitSet
+    let result = BitSet
     for c in _collect_containers().values() do
-      r._containers.insert(c.get_base(), c)
+      result._containers.insert(c.get_base(), c)
     end
-    r
+    result
+
 
   // - Set algebra helpers -------------------------------------------------------
 
@@ -419,13 +561,14 @@ class ref BitSet
     Collect all containers from the ART into an array in key-sorted order.
     Only callable when `self` is `ref`. Used by in-place set algebra methods.
     """
-    let arr = Array[_Container](_containers.size())
+    let result = Array[_Container](_containers.size())
     for k in _containers.keys() do
       match _containers.get(k)
-      | let c: _Container => arr.push(c)
+      | let c: _Container => result.push(c)
       end
     end
-    arr
+    result
+
 
   fun _collect_containers(): Array[_Container] =>
     """
@@ -433,13 +576,14 @@ class ref BitSet
     Works with any receiver capability. Used by copying set algebra and when
     accessing another BitSet's containers.
     """
-    let arr = Array[_Container]
+    let result = Array[_Container]
     for k in _containers.keys() do
       match _containers.get(k)
-      | let c: _Container box => arr.push(_clone_container(c))
+      | let c: _Container box => result.push(_clone_container(c))
       end
     end
-    arr
+    result
+
 
   fun _insert_result(r: BitSet ref, c: _Container) =>
     """
@@ -447,11 +591,12 @@ class ref BitSet
     """
     r._containers.insert(c.get_base(), c)
 
+
   // - Set algebra (in-place, mutating ref methods) -----------------------------
 
   fun ref union(that: BitSet box) =>
     """
-    Add all elements from `that` into this set. Uses a two-pointer merge over
+    Add all elements from `that` into `this` set. Uses a two-pointer merge over
     sorted container arrays with container-level bulk operations.
     """
     let result = Array[_Container]
@@ -466,23 +611,31 @@ class ref BitSet
         let tb = tc.get_base()
         let ob = oc.get_base()
         if tb < ob then
-          result.push(tc); i = i + 1
+          result.push(tc)
+          i = i + 1
         elseif tb > ob then
-          result.push(oc); j = j + 1
+          result.push(oc)
+          j = j + 1
         else
           let merged = tc.op_or(oc)
-          if not merged.is_empty() then result.push(merged) end
-          i = i + 1; j = j + 1
+          if not merged.is_empty() then
+            result.push(merged)
+          end
+          i = i + 1
+          j = j + 1
         end
       end
     end
     while i < this_cs.size() do
-      try result.push(this_cs(i)?) end; i = i + 1
+      try result.push(this_cs(i)?) end
+      i = i + 1
     end
     while j < that_cs.size() do
-      try result.push(that_cs(j)?) end; j = j + 1
+      try result.push(that_cs(j)?) end
+      j = j + 1
     end
     _replace_containers(result)
+
 
   fun ref intersect(that: BitSet box) =>
     """
@@ -506,16 +659,20 @@ class ref BitSet
           j = j + 1
         else
           let merged = tc.op_and(oc)
-          if not merged.is_empty() then result.push(merged) end
-          i = i + 1; j = j + 1
+          if not merged.is_empty() then
+            result.push(merged)
+          end
+          i = i + 1
+          j = j + 1
         end
       end
     end
     _replace_containers(result)
 
+
   fun ref difference(that: BitSet box) =>
     """
-    Symmetric difference: flip each element from `that` in this set. Uses a
+    Symmetric difference: flip each element from `that` in `this` set. Uses a
     two-pointer merge with container-level XOR.
     """
     let result = Array[_Container]
@@ -530,27 +687,35 @@ class ref BitSet
         let tb = tc.get_base()
         let ob = oc.get_base()
         if tb < ob then
-          result.push(tc); i = i + 1
+          result.push(tc)
+          i = i + 1
         elseif tb > ob then
-          result.push(oc); j = j + 1
+          result.push(oc)
+          j = j + 1
         else
           let merged = tc.op_xor(oc)
-          if not merged.is_empty() then result.push(merged) end
-          i = i + 1; j = j + 1
+          if not merged.is_empty() then
+            result.push(merged)
+          end
+          i = i + 1
+          j = j + 1
         end
       end
     end
     while i < this_cs.size() do
-      try result.push(this_cs(i)?) end; i = i + 1
+      try result.push(this_cs(i)?) end
+      i = i + 1
     end
     while j < that_cs.size() do
-      try result.push(that_cs(j)?) end; j = j + 1
+      try result.push(that_cs(j)?) end
+      j = j + 1
     end
     _replace_containers(result)
 
+
   fun ref remove(that: BitSet box) =>
     """
-    Remove all elements of `that` from this set (set subtraction). Uses a
+    Remove all elements of `that` from `this` set (set subtraction). Uses a
     two-pointer merge with container-level AND NOT.
     """
     let result = Array[_Container]
@@ -565,29 +730,35 @@ class ref BitSet
         let tb = tc.get_base()
         let ob = oc.get_base()
         if tb < ob then
-          result.push(tc); i = i + 1
+          result.push(tc)
+          i = i + 1
         elseif tb > ob then
           j = j + 1
         else
           let merged = tc.op_and_not(oc)
-          if not merged.is_empty() then result.push(merged) end
-          i = i + 1; j = j + 1
+          if not merged.is_empty() then
+            result.push(merged)
+          end
+          i = i + 1
+          j = j + 1
         end
       end
     end
     while i < this_cs.size() do
-      try result.push(this_cs(i)?) end; i = i + 1
+      try result.push(this_cs(i)?) end
+      i = i + 1
     end
     _replace_containers(result)
+
 
   // - Set algebra (copying, return new BitSet) ---------------------------------
 
   fun op_or(that: BitSet box): BitSet^ =>
     """
-    Union: elements in this or that. Uses a two-pointer merge with
+    Union: elements in `this` or `that`. Uses a two-pointer merge with
     container-level bulk operations.
     """
-    let r = BitSet
+    let result = BitSet
     let this_cs = _collect_containers()
     let that_cs = that._collect_containers()
     var i: USize = 0
@@ -599,30 +770,38 @@ class ref BitSet
         let tb = tc.get_base()
         let ob = oc.get_base()
         if tb < ob then
-          _insert_result(r, tc); i = i + 1
+          _insert_result(result, tc)
+          i = i + 1
         elseif tb > ob then
-          _insert_result(r, oc); j = j + 1
+          _insert_result(result, oc)
+          j = j + 1
         else
           let merged = tc.op_or(oc)
-          if not merged.is_empty() then _insert_result(r, merged) end
-          i = i + 1; j = j + 1
+          if not merged.is_empty() then
+            _insert_result(result, merged)
+          end
+          i = i + 1
+          j = j + 1
         end
       end
     end
     while i < this_cs.size() do
-      try _insert_result(r, this_cs(i)?) end; i = i + 1
+      try _insert_result(result, this_cs(i)?) end
+      i = i + 1
     end
     while j < that_cs.size() do
-      try _insert_result(r, that_cs(j)?) end; j = j + 1
+      try _insert_result(result, that_cs(j)?) end
+      j = j + 1
     end
-    r
+    result
+
 
   fun op_and(that: BitSet box): BitSet^ =>
     """
-    Intersection: elements in both this and that. Uses a two-pointer merge with
+    Intersection: elements in both `this` and `that`. Uses a two-pointer merge with
     container-level bulk operations.
     """
-    let r = BitSet
+    let result = BitSet
     let this_cs = _collect_containers()
     let that_cs = that._collect_containers()
     var i: USize = 0
@@ -639,19 +818,21 @@ class ref BitSet
           j = j + 1
         else
           let merged = tc.op_and(oc)
-          if not merged.is_empty() then _insert_result(r, merged) end
-          i = i + 1; j = j + 1
+          if not merged.is_empty() then _insert_result(result, merged) end
+          i = i + 1
+          j = j + 1
         end
       end
     end
-    r
+    result
+
 
   fun op_xor(that: BitSet box): BitSet^ =>
     """
-    Symmetric difference: elements in this or that but not both. Uses a
+    Symmetric difference: elements in `this` or `that` but not both. Uses a
     two-pointer merge with container-level bulk operations.
     """
-    let r = BitSet
+    let result = BitSet
     let this_cs = _collect_containers()
     let that_cs = that._collect_containers()
     var i: USize = 0
@@ -663,30 +844,38 @@ class ref BitSet
         let tb = tc.get_base()
         let ob = oc.get_base()
         if tb < ob then
-          _insert_result(r, tc); i = i + 1
+          _insert_result(result, tc)
+          i = i + 1
         elseif tb > ob then
-          _insert_result(r, oc); j = j + 1
+          _insert_result(result, oc)
+          j = j + 1
         else
           let merged = tc.op_xor(oc)
-          if not merged.is_empty() then _insert_result(r, merged) end
-          i = i + 1; j = j + 1
+          if not merged.is_empty() then
+            _insert_result(result, merged)
+          end
+          i = i + 1
+          j = j + 1
         end
       end
     end
     while i < this_cs.size() do
-      try _insert_result(r, this_cs(i)?) end; i = i + 1
+      try _insert_result(result, this_cs(i)?) end
+      i = i + 1
     end
     while j < that_cs.size() do
-      try _insert_result(r, that_cs(j)?) end; j = j + 1
+      try _insert_result(result, that_cs(j)?) end
+      j = j + 1
     end
-    r
+    result
+
 
   fun without(that: BitSet box): BitSet^ =>
     """
-    Elements in this but not in that (set subtraction). Uses a two-pointer
+    Elements in `this` but not in `that` (set subtraction). Uses a two-pointer
     merge with container-level bulk operations.
     """
-    let r = BitSet
+    let result = BitSet
     let this_cs = _collect_containers()
     let that_cs = that._collect_containers()
     var i: USize = 0
@@ -698,20 +887,26 @@ class ref BitSet
         let tb = tc.get_base()
         let ob = oc.get_base()
         if tb < ob then
-          _insert_result(r, tc); i = i + 1
+          _insert_result(result, tc)
+          i = i + 1
         elseif tb > ob then
           j = j + 1
         else
           let merged = tc.op_and_not(oc)
-          if not merged.is_empty() then _insert_result(r, merged) end
-          i = i + 1; j = j + 1
+          if not merged.is_empty() then
+            _insert_result(result, merged)
+          end
+          i = i + 1
+          j = j + 1
         end
       end
     end
     while i < this_cs.size() do
-      try _insert_result(r, this_cs(i)?) end; i = i + 1
+      try _insert_result(result, this_cs(i)?) end
+      i = i + 1
     end
-    r
+    result
+
 
   // - Predicates ---------------------------------------------------------------
 
@@ -719,11 +914,68 @@ class ref BitSet
     """
     Returns `true` if both sets contain exactly the same elements.
     """
-    if size() != that.size() then return false end
-    for index in keys() do
-      if not that.contains(index) then return false end
+    let this_keys = _containers.keys()
+    let that_keys = that._containers.keys()
+
+    var k_this: USize = 0
+    var k_that: USize = 0
+    var has_this = this_keys.has_next()
+    var has_that = that_keys.has_next()
+
+    if has_this then try k_this = this_keys.next()? end end
+    if has_that then try k_that = that_keys.next()? end end
+
+    while has_this or has_that do
+      if has_this and has_that then
+        if k_this < k_that then
+          match _containers.get(k_this)
+          | let c: _Container box => if not c.is_empty() then
+              return false
+            end
+          end
+          has_this = this_keys.has_next()
+          if has_this then try k_this = this_keys.next()? end end
+        elseif k_this > k_that then
+          match that._containers.get(k_that)
+          | let c: _Container box => if not c.is_empty() then
+              return false
+            end
+          end
+          has_that = that_keys.has_next()
+          if has_that then try k_that = that_keys.next()? end end
+        else
+          // Same key
+          match (_containers.get(k_this), that._containers.get(k_that))
+          | (let ct: _Container box, let ot: _Container box) =>
+            if not ct.is_equal(ot) then
+              return false
+            end
+          end
+          has_this = this_keys.has_next()
+          if has_this then try k_this = this_keys.next()? end end
+          has_that = that_keys.has_next()
+          if has_that then try k_that = that_keys.next()? end end
+        end
+      elseif has_this then
+        match _containers.get(k_this)
+        | let c: _Container box => if not c.is_empty() then
+            return false
+          end
+        end
+        has_this = this_keys.has_next()
+        if has_this then try k_this = this_keys.next()? end end
+      else // has_that
+        match that._containers.get(k_that)
+        | let c: _Container box => if not c.is_empty() then
+            return false
+          end
+        end
+        has_that = that_keys.has_next()
+        if has_that then try k_that = that_keys.next()? end end
+      end
     end
     true
+
 
   fun ne(that: BitSet box): Bool =>
     """
@@ -731,39 +983,122 @@ class ref BitSet
     """
     not eq(that)
 
+
   fun le(that: BitSet box): Bool =>
     """
-    Returns `true` if every element in this is also in `that` (subset or equal).
+    Returns `true` if every element in `this` is also in `that` (subset or equal).
     """
-    for index in keys() do
-      if not that.contains(index) then return false end
+    let this_keys = _containers.keys()
+    let that_keys = that._containers.keys()
+
+    var k_this: USize = 0
+    var k_that: USize = 0
+    var has_this = this_keys.has_next()
+    var has_that = that_keys.has_next()
+
+    if has_this then try k_this = this_keys.next()? end end
+    if has_that then try k_that = that_keys.next()? end end
+
+    while has_this do
+      if not has_that then
+        // this has containers left, that doesn't.
+        match _containers.get(k_this)
+        | let c: _Container box => if not c.is_empty() then
+            return false
+          end
+        end
+        has_this = this_keys.has_next()
+        if has_this then try k_this = this_keys.next()? end end
+        continue
+      end
+
+      if k_this < k_that then
+        // this has a container that doesn't exist in that.
+        match _containers.get(k_this)
+        | let c: _Container box => if not c.is_empty() then
+            return false
+          end
+        end
+        has_this = this_keys.has_next()
+        if has_this then try k_this = this_keys.next()? end end
+      elseif k_this > k_that then
+        // that has a container that doesn't exist in this.
+        // This is fine for subset.
+        has_that = that_keys.has_next()
+        if has_that then try k_that = that_keys.next()? end end
+      else
+        // Same key, compare containers
+        match (_containers.get(k_this), that._containers.get(k_that))
+        | (let ct: _Container box, let ot: _Container box) =>
+          if not ct.is_subset(ot) then
+            return false
+          end
+        end
+        has_this = this_keys.has_next()
+        if has_this then try k_this = this_keys.next()? end end
+        has_that = that_keys.has_next()
+        if has_that then try k_that = that_keys.next()? end end
+      end
     end
     true
 
+
   fun lt(that: BitSet box): Bool =>
     """
-    Returns `true` if this is a strict subset of `that`.
+    Returns `true` if `this` is a strict subset of `that`.
     """
     (size() < that.size()) and le(that)
 
+
   fun ge(that: BitSet box): Bool =>
     """
-    Returns `true` if `that` is a subset of this (superset or equal).
+    Returns `true` if `that` is a subset of `this` (superset or equal).
     """
     that.le(this)
 
+
   fun gt(that: BitSet box): Bool =>
     """
-    Returns `true` if this is a strict superset of `that`.
+    Returns `true` if `this` is a strict superset of `that`.
     """
     that.lt(this)
+
 
   fun intersects(that: BitSet box): Bool =>
     """
     Returns `true` if at least one element is common to both sets.
     """
-    for index in keys() do
-      if that.contains(index) then return true end
+    let this_keys = _containers.keys()
+    let that_keys = that._containers.keys()
+
+    var k_this: USize = 0
+    var k_that: USize = 0
+    var has_this = this_keys.has_next()
+    var has_that = that_keys.has_next()
+
+    if has_this then try k_this = this_keys.next()? end end
+    if has_that then try k_that = that_keys.next()? end end
+
+    while has_this and has_that do
+      if k_this < k_that then
+        has_this = this_keys.has_next()
+        if has_this then try k_this = this_keys.next()? end end
+      elseif k_this > k_that then
+        has_that = that_keys.has_next()
+        if has_that then try k_that = that_keys.next()? end end
+      else
+        // Same key, check if containers intersect
+        match (_containers.get(k_this), that._containers.get(k_that))
+        | (let ct: _Container box, let ot: _Container box) =>
+          if ct.intersects(ot) then
+            return true
+          end
+        end
+        has_this = this_keys.has_next()
+        if has_this then try k_this = this_keys.next()? end end
+        has_that = that_keys.has_next()
+        if has_that then try k_that = that_keys.next()? end end
+      end
     end
     false
 
@@ -778,17 +1113,41 @@ class _BitSetKeyIterator is Iterator[USize]
   """
 
   let _containers: Array[_Container]
+    """
+    The list of containers that are enumerated.
+    """
+
   let _forward: Bool
+    """
+    Moving forward or backward.
+    """
+
   var _ci: USize
-    """Current container index."""
+    """
+    Current container index.
+    """
+
   var _current_iter: Iterator[USize]
-    """Iterator for the current container (forward mode)."""
+    """
+    Iterator for the current container (forward mode).
+    """
+
   var _reverse_keys: Array[USize]
-    """Collected keys in reverse for backward mode."""
+    """
+    Collected keys in reverse for backward mode.
+    """
+
   var _ri: USize
-    """Current index into `_reverse_keys` (backward mode)."""
+    """
+    Current index into `_reverse_keys` (backward mode).
+    """
 
   new create(bs: BitSet box, forward: Bool = true) =>
+    """
+    Create and initialize the iterator. A snapshot of the containers
+    from the ART structure is done at that time and ulterior
+    changes to the ART are not taken into account.
+    """
     // Collect containers from ART in key-sorted order (cloned for ref access)
     _containers = bs._collect_containers()
     _forward = forward
@@ -805,6 +1164,7 @@ class _BitSetKeyIterator is Iterator[USize]
       _load_prev_reverse()
     end
 
+
   fun tag _next_forward_iter(cs: Array[_Container] box, from: USize)
     : Iterator[USize] =>
     """
@@ -814,11 +1174,14 @@ class _BitSetKeyIterator is Iterator[USize]
     while idx < cs.size() do
       try
         let it = cs(idx)?.keys()
-        if it.has_next() then return it end
+        if it.has_next() then
+          return it
+        end
       end
       idx = idx + 1
     end
     _EmptyUSizeIterator
+
 
   fun ref _load_prev_reverse() =>
     """
@@ -844,7 +1207,11 @@ class _BitSetKeyIterator is Iterator[USize]
       end
     end
 
+
   fun ref has_next(): Bool =>
+    """
+    Is there a key remaining in the iterator?
+    """
     if _forward then
       if _current_iter.has_next() then
         return true
@@ -853,12 +1220,14 @@ class _BitSetKeyIterator is Iterator[USize]
       while _ci < _containers.size() do
         try
           _current_iter = _containers(_ci)?.keys()
-          if _current_iter.has_next() then return true end
+          if _current_iter.has_next() then
+            return true
+          end
         end
         _ci = _ci + 1
       end
       false
-    else
+    else // Backward
       if _ri < _reverse_keys.size() then
         return true
       end
@@ -866,10 +1235,15 @@ class _BitSetKeyIterator is Iterator[USize]
       _ri < _reverse_keys.size()
     end
 
+
   fun ref next(): USize ? =>
+    """
+    Return the next entry from the iterator. In case the iterator
+    has been created with backward way, that's the previous key.
+    """
     if _forward then
       _current_iter.next()?
-    else
+    else // Backward
       let v = _reverse_keys(_ri)?
       _ri = _ri + 1
       v
@@ -877,6 +1251,21 @@ class _BitSetKeyIterator is Iterator[USize]
 
 
 class _EmptyUSizeIterator is Iterator[USize]
-  """Sentinel empty iterator."""
-  fun ref has_next(): Bool => false
-  fun ref next(): USize ? => error
+  """
+  Sentinel empty iterator returned when there is no more
+  container to explore in the ART data structure.
+  """
+
+  fun ref has_next(): Bool =>
+    """
+    There are no entries in the empty iterator.
+    """
+    false
+
+
+  fun ref next(): USize ? =>
+    """
+    Trying to reach the next entry of the empty iterator raises
+    an error.
+    """
+    error

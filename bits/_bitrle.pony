@@ -36,6 +36,7 @@ class ref _BitRLE
     _base = base
     _runs = Array[(U16, U16)].create()
 
+
   fun _ensure(index: USize) =>
     """
     Checks that the `index` is within this container's interval.
@@ -49,14 +50,21 @@ class ref _BitRLE
             true)?
     end
 
+
   fun get_base(): USize =>
+    """
+    Get the base of interval `[2^16 * _base, 2^16 * (_base + 1))` that is used
+    to store the bits.
+    """
     _base
+
 
   fun size(): USize =>
     """
     Returns the number of runs stored.
     """
     _runs.size()
+
 
   fun cardinality(): USize =>
     """
@@ -68,8 +76,28 @@ class ref _BitRLE
     end
     total
 
+
   fun is_empty(): Bool =>
+    """
+    Is the `_BitRLE` container empty?
+    """
     _runs.size() == 0
+
+
+  fun min(): USize ? =>
+    """
+    Returns the index of the lowest bit set in the `_BitRLE`. If empty, raises an error.
+    """
+    _Bits.get_index(_base, _runs(0)?._1)
+
+
+  fun max(): USize ? =>
+    """
+    Returns the index of the highest bit set in the `_BitRLE`. If empty, raises an error.
+    """
+    let last_run = _runs(_runs.size() - 1)?
+    _Bits.get_index(_base, (last_run._1 + last_run._2) - 1)
+
 
   fun apply(index: USize): Bool =>
     """
@@ -79,12 +107,14 @@ class ref _BitRLE
     let rel = _Bits.get_rel_index(index)
     _contains_rel(rel)
 
+
   fun _contains_rel(rel: U16): Bool =>
     """
     Check if relative index `rel` falls within any run.
     """
     (let _: USize, let found: Bool) = _find_run(rel)
     found
+
 
   fun _find_run(rel: U16): (USize, Bool) =>
     """
@@ -98,6 +128,7 @@ class ref _BitRLE
     if _runs.size() == 0 then
       return (0, false)
     end
+
     var lo: USize = 0
     var hi: USize = _runs.size()
     while lo < hi do
@@ -118,6 +149,7 @@ class ref _BitRLE
     end
     (lo, false)
 
+
   fun ref set(index: USize): Bool =>
     """
     Set the bit at `index`. Returns the previous value.
@@ -131,6 +163,7 @@ class ref _BitRLE
       _insert_and_merge(i, rel)
       false
     end
+
 
   fun ref _insert_and_merge(pos: USize, rel: U16) =>
     """
@@ -167,7 +200,7 @@ class ref _BitRLE
       end
     end
 
-    // Apply the merge
+    // Apply the merges
     if merge_left and merge_right then
       try
         _runs(pos - 1)? = (start, length)
@@ -180,6 +213,7 @@ class ref _BitRLE
     else
       try _runs.insert(pos, (start, length))? end
     end
+
 
   fun ref unset(index: USize): Bool =>
     """
@@ -214,6 +248,7 @@ class ref _BitRLE
       true  // Bit was not set
     end
 
+
   fun ref flip(index: USize): Bool =>
     """
     Flip the bit at `index`. Returns the previous value.
@@ -226,11 +261,15 @@ class ref _BitRLE
       false
     end
 
+
   fun ref set_range(from: USize, to: USize) =>
     """
     Set all bits in the open range `[from, to)`.
     """
-    if from >= to then return end
+    if from >= to then
+      return
+    end
+
     _ensure(from)
     _ensure(to - 1)
     let base_offset = _Bits.get_index(_base, 0)
@@ -238,11 +277,14 @@ class ref _BitRLE
     let rel_to = (to - base_offset).u16()
     _set_range_rel(rel_from, rel_to)
 
+
   fun ref _set_range_rel(from: U16, to: U16) =>
     """
     Set all bits in relative range `[from, to)`. Merges overlapping runs.
     """
-    if from >= to then return end
+    if from >= to then
+      return
+    end
 
     // Find the first run that could overlap or be adjacent
     var start_idx: USize = 0
@@ -299,22 +341,33 @@ class ref _BitRLE
     end
     try _runs.insert(start_idx, (new_start, new_end - new_start))? end
 
+
   fun ref unset_range(from: USize, to: USize) =>
     """
     Clear all bits in the open range `[from, to)`.
     """
-    if from >= to then return end
-    if _runs.size() == 0 then return end
+    if from >= to then
+      return
+    end
+    if _runs.size() == 0 then
+      return
+    end
+
+    _ensure(from)
+    _ensure(to - 1)
     let base_offset = _Bits.get_index(_base, 0)
     let rel_from = (from - base_offset).u16()
     let rel_to = (to - base_offset).u16()
     _unset_range_rel(rel_from, rel_to)
 
+
   fun ref _unset_range_rel(from: U16, to: U16) =>
     """
     Clear all bits in relative range `[from, to)`.
     """
-    if from >= to then return end
+    if from >= to then
+      return
+    end
 
     let result = Array[(U16, U16)](_runs.size())
     for run in _runs.values() do
@@ -339,15 +392,19 @@ class ref _BitRLE
     end
 
     _runs.clear()
-    for r in result.values() do
-      _runs.push(r)
-    end
+    _runs.append(result)
+
 
   fun ref flip_range(from: USize, to: USize) =>
     """
     Flip all bits in the open range `[from, to)`.
     """
-    if from >= to then return end
+    if from >= to then
+      return
+    end
+
+    _ensure(from)
+    _ensure(to - 1)
     let base_offset = _Bits.get_index(_base, 0)
     let rel_from = (from - base_offset).u16()
     let rel_to = (to - base_offset).u16()
@@ -423,15 +480,11 @@ class ref _BitRLE
     end
 
     // Copy remaining runs after flip range
-    while ri < _runs.size() do
-      try result.push(_runs(ri)?) end
-      ri = ri + 1
-    end
+    result.append(_runs, ri)
 
     _runs.clear()
-    for r in result.values() do
-      _runs.push(r)
-    end
+    _runs.append(result)
+
 
   fun keys(): Iterator[USize] =>
     """
@@ -439,29 +492,175 @@ class ref _BitRLE
     """
     _BitRLEKeyIterator(this)
 
+
   fun _get_runs(): this->Array[(U16, U16)] =>
+    """
+    Get access to the runs from the package.
+    """
     _runs
+
+
+  // - Predicates ---------------------------------------------------------------
+
+  fun is_subset(that: _Container box): Bool =>
+    """
+    Returns `true` if all bits set in `this` container are also set in `that`.
+    """
+    match that
+    | let rle: _BitRLE box =>
+      // Two-pointer merge on runs
+      var i: USize = 0
+      var j: USize = 0
+      let this_runs = _runs
+      let that_runs = rle._get_runs()
+      
+      while i < this_runs.size() do
+        try
+          let a = this_runs(i)?
+          let a_start = a._1
+          let a_end = a._1 + a._2
+          
+          if j >= that_runs.size() then
+            return false
+          end
+          
+          let b = that_runs(j)?
+          let b_start = b._1
+          let b_end = b._1 + b._2
+          
+          if a_start < b_start then
+            return false
+          elseif a_end <= b_end then
+            // Run a is contained in run b (or ends at the same point)
+            i = i + 1
+            // We don't necessarily advance j because it might contain the next a run too
+          else
+            // a_end > b_end, we need to see if next b run covers the rest of a
+            // Actually, in `BitSet`, runs are non-overlapping and non-adjacent.
+            // So if a_end > b_end, then a CANNOT be contained in rle.
+            return false
+          end
+        else
+          break
+        end
+      end
+      true
+    | let ba: _BitArray box =>
+      for k in keys() do
+        if not ba(k) then return false end
+      end
+      true
+    | let br: _BitRange box =>
+      for k in keys() do
+        if not br(k) then return false end
+      end
+      true
+    end
+
+
+  fun is_equal(that: _Container box): Bool =>
+    """
+    Returns `true` if both containers have the same bits set.
+    """
+    if cardinality() != that.cardinality() then
+      return false
+    end
+
+    match that
+    | let rle: _BitRLE box =>
+      let that_runs = rle._get_runs()
+      if _runs.size() != that_runs.size() then
+        return false
+      end
+
+      var i: USize = 0
+      while i < _runs.size() do
+        try
+          let a = _runs(i)?
+          let b = that_runs(i)?
+          if (a._1 != b._1) or (a._2 != b._2) then
+            return false
+          end
+        end
+        i = i + 1
+      end
+      true
+    else
+      is_subset(that)
+    end
+
+
+  fun intersects(that: _Container box): Bool =>
+    """
+    Returns `true` if at least one bit is set in both containers.
+    """
+    match that
+    | let rle: _BitRLE box =>
+      var i: USize = 0
+      var j: USize = 0
+      let this_runs = _runs
+      let that_runs = rle._get_runs()
+      while (i < this_runs.size()) and (j < that_runs.size()) do
+        try
+          let a = this_runs(i)?
+          let b = that_runs(j)?
+          let a_start = a._1
+          let a_end = a._1 + a._2
+          let b_start = b._1
+          let b_end = b._1 + b._2
+          
+          if a_end <= b_start then
+            i = i + 1
+          elseif b_end <= a_start then
+            j = j + 1
+          else
+            // Overlap!
+            return true
+          end
+        end
+      end
+      false
+    | let ba: _BitArray box =>
+      ba.intersects(this)
+    | let br: _BitRange box =>
+      for k in keys() do
+        if br(k) then
+          return true
+        end
+      end
+      false
+    end
+
 
   fun clone(): _BitRLE ref^ =>
     """
     Create a deep copy of this `_BitRLE`.
     """
     let twin = _BitRLE.create(_base)
-    for run in _runs.values() do
-      twin._runs.push(run)
-    end
+    twin._runs.append(_runs)
     twin
+
+
+  fun invert(): _Container =>
+    """
+    Flip all bits in the container interval `[2^16 * _base, 2^16 * (_base + 1))`.
+    """
+    let bm = _to_bitmap()
+    bm.not_in_place()
+    _wrap_bitmap(bm)
+
 
   // - Container-level set algebra -----------------------------------------------
 
   fun op_or(that: _Container box): _Container =>
     """
-    Union of this container with `that`.
+    Union of `this` container with `that`.
     """
     match that
     | let rle: _BitRLE box =>
       // Merge two sorted run arrays
       let result = _BitRLE.create(_base)
+
       // Simple approach: set all runs from both
       for run in _runs.values() do
         let abs_from = _Bits.get_index(_base, run._1)
@@ -484,9 +683,10 @@ class ref _BitRLE
       _wrap_bitmap(bm)
     end
 
+
   fun op_and(that: _Container box): _Container =>
     """
-    Intersection of this container with `that`.
+    Intersection of `this` container with `that`.
     """
     match that
     | let rle: _BitRLE box =>
@@ -527,9 +727,10 @@ class ref _BitRLE
       _wrap_bitmap(bm)
     end
 
+
   fun op_xor(that: _Container box): _Container =>
     """
-    Symmetric difference of this container with `that`.
+    Symmetric difference of `this` container with `that`.
     """
     let bm = _to_bitmap()
     match that
@@ -539,9 +740,10 @@ class ref _BitRLE
     end
     _wrap_bitmap(bm)
 
+
   fun op_and_not(that: _Container box): _Container =>
     """
-    Subtraction: elements in this but not in `that`.
+    Subtraction: elements in `this` but not in `that`.
     """
     match that
     | let rle: _BitRLE box =>
@@ -563,6 +765,7 @@ class ref _BitRLE
       _wrap_bitmap(bm)
     end
 
+
   fun _to_bitmap(): BitMap ref^ =>
     """
     Convert this RLE container to a dense `BitMap`.
@@ -577,6 +780,7 @@ class ref _BitRLE
     end
     bm
 
+
   fun _maybe_convert(rle: _BitRLE ref): _Container =>
     """
     Check if an RLE result should be converted to a different container type.
@@ -585,23 +789,33 @@ class ref _BitRLE
     let num_runs = rle._runs.size()
     if (card < _Bits.bitarray_max_capacity()) and
        (num_runs >= (card / 2)) then
-      // Better as _BitArray
-      let ba = _BitArray.create(rle._base)
-      for k in rle.keys() do
-        ba.set(k)
+      // Better as _BitArray. Runs are already sorted so expand each run by
+      // pushing relative indices directly, bypassing binary search.
+      let ba = _BitArray.create(rle._base, card)
+      for run in rle._runs.values() do
+        var rel = run._1.usize()
+        let rel_end = rel + run._2.usize()
+        while rel < rel_end do
+          ba._push_sorted(rel.u16())
+          rel = rel + 1
+        end
       end
       ba
     elseif (card >= _Bits.bitarray_max_capacity()) and
            (num_runs > _Bits.bitrle_max_runs()) then
-      // Better as _BitRange
+      // Better as _BitRange. Use run-level set_range for word-level efficiency
+      // instead of flipping individual bits.
       let br = _BitRange.create(rle._base)
-      for k in rle.keys() do
-        br.set(k)
+      for run in rle._runs.values() do
+        let abs_from = _Bits.get_index(rle._base, run._1)
+        let abs_to = _Bits.get_index(rle._base, run._1 + run._2)
+        br.set_range(abs_from, abs_to)
       end
       br
     else
       rle
     end
+
 
   fun _wrap_bitmap(bm: BitMap ref): _Container =>
     """
@@ -609,9 +823,10 @@ class ref _BitRLE
     """
     let card = bm.cardinality()
     if card < _Bits.bitarray_max_capacity() then
-      let ba = _BitArray.create(_base)
+      // Keys are emitted in ascending order so push directly without binary search.
+      let ba = _BitArray.create(_base, card)
       for k in bm.keys() do
-        ba.set(k)
+        ba._push_sorted(_Bits.get_rel_index(k))
       end
       ba
     else
@@ -623,31 +838,32 @@ class ref _BitRLE
         rle
       else
         let br = _BitRange.create(_base)
-        for k in bm.keys() do
-          br.set(k)
-        end
+        br._copy_from_bitmap(bm)
         br
       end
     end
 
+
   fun _count_runs(bm: BitMap box): USize =>
     """
-    Count the number of runs in a bitmap.
+    Count the number of contiguous runs of set bits in `bm`.
     """
     var count: USize = 0
     var in_run = false
+    let base_offset = _Bits.get_index(_base, 0)
+    var prev_rel: USize = 0
     for k in bm.keys() do
-      if not in_run then
+      let rel = k - base_offset
+      if in_run and (rel == (prev_rel + 1)) then
+        prev_rel = rel
+      else
         count = count + 1
         in_run = true
+        prev_rel = rel
       end
-      // Check if next bit is NOT set (end of run)
-      // This is expensive; use a simpler heuristic
-      None
     end
-    // Simpler: just use cardinality / average_run_length heuristic
-    // For now, return card (worst case = 1 run per bit)
-    bm.cardinality()
+    count
+
 
   fun _bitmap_to_runs(bm: BitMap box, rle: _BitRLE ref) =>
     """
@@ -682,17 +898,39 @@ class _BitRLEKeyIterator is Iterator[USize]
   """
 
   let _runs: Array[(U16, U16)] box
+    """
+    The runs of the `_BitRLE` container.
+    """
+
   let _base: USize
+    """
+    The base offset of the `_BitRLE` container.
+    """
+
   var _run_idx: USize
+    """
+    The index in the `_runs` array.
+    """
+
   var _pos_in_run: U16
+    """
+    The position of the iterator within the current run.
+    """
 
   new create(rle: _BitRLE box) =>
+    """
+    Create the new iterator over the `_BitRLE` container.
+    """
     _runs = rle._get_runs()
     _base = rle.get_base()
     _run_idx = 0
     _pos_in_run = 0
 
+
   fun ref has_next(): Bool =>
+    """
+    Is there another bit in the `_BitRLE` container?
+    """
     if _run_idx < _runs.size() then
       try
         let run = _runs(_run_idx)?
@@ -704,7 +942,11 @@ class _BitRLEKeyIterator is Iterator[USize]
       false
     end
 
+
   fun ref next(): USize ? =>
+    """
+    Get the next bit set index from the iterator.
+    """
     let run = _runs(_run_idx)?
     let rel = run._1 + _pos_in_run
     let result = _Bits.get_index(_base, rel)

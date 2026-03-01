@@ -23,6 +23,7 @@ primitive PrivateBitSetTests
     test(_TestBitSetSetAlgebraCopying)
     test(_TestBitSetPredicates)
     test(_TestBitSetRestructuring)
+    test(_TestBitSetGetRange)
 
 
 class iso _TestBitSetEmpty is UnitTest
@@ -656,32 +657,36 @@ class iso _TestBitSetRestructuring is UnitTest
   fun name(): String => "bits/bitset/Restructuring"
 
   fun apply(h: TestHelper) =>
-    // _BitArray -> _BitRange: set more than 4095 bits in one container
+    // _BitArray -> _BitRange: conversion fires when cardinality reaches
+    // bitarray_max_capacity() = 4095. Keep 4094 bits to stay in _BitArray,
+    // then set one more bit to hit the threshold and trigger conversion.
     let bs = BitSet
 
-    // Fill up to just under the threshold (4095 = bitarray_max_capacity)
-    bs.set_range(0, 4095)
-    h.assert_true(bs.size() == 4095)
+    // Fill to bitarray_max_capacity - 1 = 4094 bits (still _BitArray)
+    bs.set_range(0, 4094)
+    h.assert_true(bs.size() == 4094)
 
-    // Adding one more should trigger conversion to _BitRange
-    bs.set(4095)
-    h.assert_true(bs.size() == 4096)
-    h.assert_true(bs.contains(4095))
+    // Setting bit 4094 brings cardinality to 4095 = bitarray_max_capacity,
+    // which triggers _restructure to convert _BitArray -> _BitRange.
+    bs.set(4094)
+    h.assert_true(bs.size() == 4095)
+    h.assert_true(bs.contains(4094))
 
     // Verify all bits are still accessible after restructuring
-    for i in Range(0, 4096) do
+    for i in Range(0, 4095) do
       h.assert_true(bs.contains(i), "bit " + i.string() + " missing after restructure")
     end
 
-    // _BitRange -> _BitArray: unset bits until under _BitRange threshold (4096)
-    // Currently have 4096 bits. Unset to get below 4096.
-    bs.unset(4095)
-    h.assert_true(bs.size() == 4095)
+    // _BitRange -> _BitArray: conversion fires when cardinality drops below
+    // bitrange_min_capacity() = 4096. Currently at 4095 (< 4096), so unset
+    // one bit to get to 4094 and confirm round-trip back to _BitArray works.
+    bs.unset(0)
+    h.assert_true(bs.size() == 4094)
     // Still should work correctly regardless of internal container type
-    for i in Range(0, 4095) do
+    h.assert_false(bs.contains(0))
+    for i in Range(1, 4095) do
       h.assert_true(bs.contains(i), "bit " + i.string() + " missing after un-restructure")
     end
-    h.assert_false(bs.contains(4095))
 
     // Fill an entire container (65536 bits)
     let bs2 = BitSet
@@ -709,3 +714,114 @@ class iso _TestBitSetRestructuring is UnitTest
     end
     h.assert_false(bs3.contains(59999))
     h.assert_false(bs3.contains(70000))
+
+
+class iso _TestBitSetGetRange is UnitTest
+  """
+  Tests for BitSet.get_range().
+  """
+  fun name(): String => "bits/bitset/Get range"
+
+  fun apply(h: TestHelper) =>
+    h.log("get_range() with from >= to returns empty")
+    let bs0 = BitSet
+    bs0.set_range(0, 100)
+    h.assert_true(bs0.get_range(50, 50).is_empty())
+    h.assert_true(bs0.get_range(60, 50).is_empty())
+    h.assert_true(bs0.get_range(0, 0).is_empty())
+    h.assert_true(bs0.size() == 100, "original must be unchanged")
+
+    h.log("get_range() on empty BitSet returns empty")
+    h.assert_true(BitSet.get_range(10, 20).is_empty())
+
+    h.log("get_range() with no overlap returns empty")
+    let bs1 = BitSet
+    bs1.set_range(50, 100)
+    h.assert_true(bs1.get_range(0, 50).is_empty())
+    h.assert_true(bs1.get_range(100, 200).is_empty())
+
+    h.log("get_range() fully inside a single container")
+    let bs2 = BitSet
+    bs2.set_range(10, 90)
+    let r2 = bs2.get_range(20, 60)
+    h.assert_true(r2.size() == 40)
+    for i in Range(20, 60) do
+      h.assert_true(r2.contains(i), "bit " + i.string())
+    end
+    h.assert_false(r2.contains(19))
+    h.assert_false(r2.contains(60))
+
+    h.log("get_range() with exact container boundaries is a full container copy")
+    let bs3 = BitSet
+    bs3.set_range(0, 65536)
+    let r3 = bs3.get_range(0, 65536)
+    h.assert_true(r3.size() == 65536)
+    h.assert_true(r3.contains(0))
+    h.assert_true(r3.contains(65535))
+
+    h.log("get_range() crossing one container boundary")
+    let bs4 = BitSet
+    bs4.set_range(65530, 65542)
+    let r4 = bs4.get_range(65533, 65539)
+    h.assert_true(r4.size() == 6)
+    for i in Range(65533, 65539) do
+      h.assert_true(r4.contains(i), "bit " + i.string())
+    end
+    h.assert_false(r4.contains(65532))
+    h.assert_false(r4.contains(65539))
+
+    h.log("get_range() spanning three containers")
+    let bs5 = BitSet
+    bs5.set_range(65530, 131080)
+    let r5 = bs5.get_range(65534, 131076)
+    let expected5: USize = 131076 - 65534
+    h.assert_true(r5.size() == expected5,
+      "expected " + expected5.string() + " got " + r5.size().string())
+    h.assert_false(r5.contains(65533))
+    h.assert_true(r5.contains(65534))
+    h.assert_true(r5.contains(131075))
+    h.assert_false(r5.contains(131076))
+
+    h.log("get_range() does not modify the source")
+    let bs6 = BitSet
+    bs6.set_range(0, 200)
+    let card_before = bs6.size()
+    let _ = bs6.get_range(50, 150)
+    h.assert_true(bs6.size() == card_before)
+
+    h.log("get_range() with sparse bits")
+    let bs7 = BitSet
+    bs7.set(10)
+    bs7.set(50)
+    bs7.set(90)
+    let r7 = bs7.get_range(30, 70)
+    h.assert_true(r7.size() == 1)
+    h.assert_true(r7.contains(50))
+    h.assert_false(r7.contains(10))
+    h.assert_false(r7.contains(90))
+
+    h.log("get_range() bits at exact from and to-1 boundaries")
+    let bs8 = BitSet
+    bs8.set(42)
+    bs8.set(99)
+    let r8 = bs8.get_range(42, 100)
+    h.assert_true(r8.size() == 2)
+    h.assert_true(r8.contains(42))
+    h.assert_true(r8.contains(99))
+
+    h.log("get_range() with bits spanning containers, partial overlap at ends")
+    let bs9 = BitSet
+    bs9.set_range(60000, 70000)
+    let r9 = bs9.get_range(65000, 66000)
+    h.assert_true(r9.size() == 1000)
+    h.assert_false(r9.contains(64999))
+    h.assert_true(r9.contains(65000))
+    h.assert_true(r9.contains(65999))
+    h.assert_false(r9.contains(66000))
+
+    h.log("get_range() result is independent of the source")
+    let bs10 = BitSet
+    bs10.set_range(0, 100)
+    let r10 = bs10.get_range(20, 80)
+    bs10.unset_range(0, 100)
+    h.assert_true(r10.size() == 60, "result should be independent of source")
