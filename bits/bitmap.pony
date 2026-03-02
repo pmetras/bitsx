@@ -103,8 +103,13 @@ class BitMap is Stringable
 
     let width = U64(0).bitwidth().usize()
     let length = s.size()
-    // Binary prefix `0b` is mandatory
-    Assert(not ((length < 2) or (s(0)? != '0') or ((s(1)? != 'b') and (s(1)? != 'B'))),
+
+    // Binary prefix `0b` is mandatory.
+    // Use Fact (not Assert) so this raises in release builds too — the caller
+    // may intentionally pass invalid strings and rely on the error being raised
+    // (e.g. h.assert_error tests). Assert is debug-only: a no-op in release
+    // mode would let `length - 2` underflow and trigger a gigantic allocation.
+    Fact(not ((length < 2) or (s(0)? != '0') or ((s(1)? != 'b') and (s(1)? != 'B'))),
           "[BitMap.from_string] Initialization string (" + s.substring(0, 8) +
           "...) must start with '0b' for binary")?
 
@@ -181,11 +186,16 @@ class BitMap is Stringable
     
     In case of bug in `BitMap` code and in debug mode, an error message is printed
     when an index out of bounds error occurs and `U64.max_value()` is returned.
+
+    The assertions are into an `ifdef debug` block to prevent string evaluations
+    when in release mode.
     """
     try
-      Assert(offset < _bits.size(),
-            "[BitMap._get_item] Can't access element at index " + offset.string() +
-            " (size=" + _bits.size().string() + ")", true)?
+      ifdef debug then
+        Assert(offset < _bits.size(),
+              "[BitMap._get_item] Can't access element at index " + offset.string() +
+              " (size=" + _bits.size().string() + ")", true)?
+      end
       _bits(offset)?
     else
       U64.max_value()
@@ -199,11 +209,16 @@ class BitMap is Stringable
 
     In case of bug in `BitMap` code and in debug mode, an error message is printed
     when an index out of bounds error occurs and `U64.max_value()` is returned.
+
+    The assertions are into an `ifdef debug` block to prevent string evaluations
+    when in release mode.
     """
     try
-      Assert(offset < _bits.size(),
-            "[BitMap._set_item] Can't access element at index " + offset.string() +
-            " (size=" + _bits.size().string() + ")", true)?
+      ifdef debug then
+        Assert(offset < _bits.size(),
+              "[BitMap._set_item] Can't access element at index " + offset.string() +
+              " (size=" + _bits.size().string() + ")", true)?
+      end
       _bits(offset)? = value
     else
       U64.max_value()
@@ -228,13 +243,18 @@ class BitMap is Stringable
     
     In case of bug in `BitMap` code and in debug mode, an error message is
     printed out and `false` is returned in case of error.
+
+    The assertions are into an `ifdef debug` block to prevent string evaluations
+    when in release mode.
     """
     try
-      Assert(offset < _bits.size(),
-            "[BitMap._get] Can't get bit at offset = " + offset.string() +
-            ", pos = " + pos.string() + ", index = " +
-            ((offset * U64(0).bitwidth().usize()) + pos + _low).string(),
-            true)?
+      ifdef debug then
+        Assert(offset < _bits.size(),
+              "[BitMap._get] Can't get bit at offset = " + offset.string() +
+              ", pos = " + pos.string() + ", index = " +
+              ((offset * U64(0).bitwidth().usize()) + pos + _low).string(),
+              true)?
+      end
       (_bits(offset)? and (1 << pos).u64()) != 0
     else
       false
@@ -252,13 +272,18 @@ class BitMap is Stringable
     
     In case of bug in `BitMap` code and in debug mode, an error message is
     printed out and `false` is returned in case of error.
+
+    The assertions are into an `ifdef debug` block to prevent string evaluations
+    when in release mode.
     """
     try
-      Assert(offset < _bits.size(),
-            "[BitMap._set] Can't set bit at offset = " + offset.string() +
-            ", pos = " + pos.string() + ", index = " +
-            ((offset * U64(0).bitwidth().usize()) + pos + _low).string(),
-            true)?
+      ifdef debug then
+        Assert(offset < _bits.size(),
+              "[BitMap._set] Can't set bit at offset = " + offset.string() +
+              ", pos = " + pos.string() + ", index = " +
+              ((offset * U64(0).bitwidth().usize()) + pos + _low).string(),
+              true)?
+      end
             
       let old_value = _get(offset, pos)
       if value then
@@ -277,12 +302,17 @@ class BitMap is Stringable
     Ensure that the interval `[low, high)` is between the bounds of the `BitMap`
     interval `[_low, _high)`. If that's not the case, then the bounds are
     adjusted and the `BitMap`resized.
+
+    The assertions are into an `ifdef debug` block to prevent string evaluations
+    when in release mode.
     """
-    Assert(low <= high,
-          "[BitMap._ensure] Low (" + low.string() +") must be lower or equal than high (" +
-          high.string() + ")",
-          true)?
-    
+    ifdef debug then
+      Assert(low <= high,
+            "[BitMap._ensure] Low (" + low.string() +") must be lower or equal than high (" +
+            high.string() + ")",
+            true)?
+    end
+
     // Empty set has always its bounds included in anything
     if low == high then
       return

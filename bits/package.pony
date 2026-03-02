@@ -19,8 +19,8 @@ based on the data density:
   representing contiguous runs. Used when the number of runs is ≤ 2,047
   (saves space over bitmap) and the data has long consecutive sequences.
 
-Containers are stored in an Adaptive Radix Tree (ART) keyed by interval base,
-providing O(k) lookup independent of the number of containers.
+Containers are stored in an [Adaptive Radix Tree (ART)](https://en.wikipedia.org/wiki/Radix_tree)
+keyed by interval base, providing O(k) lookup independent of the number of containers.
 
 ## Set Algebra
 
@@ -42,5 +42,5 @@ operations — up to 64x faster than bit-by-bit iteration.
   unsigned integers.
 * `ArrayBitMaskDecoder`: utility functions to deal with bit patterns
   in arrays of unsigned integers.
-
+* `BitSetLog`: utility class to log instrumented `BitSet` objects.
 """

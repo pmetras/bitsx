@@ -50,18 +50,23 @@ class ref _BitArray
     * A new bit `index` that we access through the `_BitArray` must be in the
     open interval `[2^16 * _base, 2^16 * (_base + 1))`.
     * The size of the `_BitArray` must be less than `_Bits.bitrange_min_capacity()`.
-    """
-    try
-      Assert((index >= _Bits.get_index(_base, 0)) and
-             (index < _Bits.get_index(_base + 1, 0)),
-            "[_BitArray._ensure] Can't access bit with index " + index.string() +
-            " in _BitArray interval [" + _Bits.get_index(_base, 0).string() + ", " +
-            _Bits.get_index(_base + 1, 0).string() + "). Check the code...",
-            true)?
 
-      Assert(size() < _Bits.bitrange_min_capacity(),
-            "[_BitArray._ensure] The _BitArray is over-capacity and the container" +
-            " must be transformed to another type")?
+    The assertions are into an `ifdef debug` block to prevent string evaluations
+    when in release mode.
+    """
+    ifdef debug then
+      try
+        Assert((index >= _Bits.get_index(_base, 0)) and
+              (index < _Bits.get_index(_base + 1, 0)),
+              "[_BitArray._ensure] Can't access bit with index " + index.string() +
+              " in _BitArray interval [" + _Bits.get_index(_base, 0).string() + ", " +
+              _Bits.get_index(_base + 1, 0).string() + "). Check the code...",
+              true)?
+
+        Assert(size() < _Bits.bitrange_min_capacity(),
+              "[_BitArray._ensure] The _BitArray is over-capacity and the container" +
+              " must be transformed to another type")?
+      end
     end
 
 

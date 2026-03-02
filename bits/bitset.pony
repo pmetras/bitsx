@@ -51,7 +51,14 @@ class ref BitSet
     resize cycles when many bits are set within a single 2^16 interval.
     """
 
-  new create(len: USize = 0) =>
+  var _log: (BitSetLog ref | None)
+    """
+    Optional container-event logger. When non-`None`, every container
+    creation, type-conversion, and deletion is recorded as a CSV row.
+    Pass a `BitSetLog` to `create` to enable instrumentation.
+    """
+
+  new create(len: USize = 0, log: (BitSetLog ref | None) = None) =>
     """
     Construct a new empty `BitSet`.
 
@@ -63,6 +70,7 @@ class ref BitSet
     """
     _containers = ArtTree[_Container].create()
     _capacity_hint = len.min(_Bits.bitarray_max_capacity())
+    _log = log
 
 
   fun apply(index: USize): Bool =>
@@ -91,13 +99,14 @@ class ref BitSet
     match _get_container(base)
     | (let container: _Container, true) =>
       let old_bit = container.set(index)
-      _restructure(container)
+      _restructure(container, "set")
       old_bit
     else
       // We need to create a new container. The more size+performance efficient
       // when there is only 1 bit is `_BitArray`.
       let new_container = _new_container[_BitArray](base, _capacity_hint)
       new_container.set(index)
+      _log_create(new_container, "set")
       _store_container(new_container)
       false
     end
@@ -115,13 +124,14 @@ class ref BitSet
     match _get_container(base)
     | (let container: _Container, true) =>
       let old_bit = container.flip(index)
-      _restructure(container)
+      _restructure(container, "flip")
       old_bit
     else
       // We need to create a new container. The more size+performance efficient
       // when there is only 1 bit is `_BitArray`.
       let new_container = _new_container[_BitArray](base, _capacity_hint)
       new_container.flip(index)
+      _log_create(new_container, "flip")
       _store_container(new_container)
       false
     end
@@ -139,7 +149,7 @@ class ref BitSet
     match _get_container(base)
     | (let container: _Container, true) =>
       let old_bit = container.unset(index)
-      _restructure(container)
+      _restructure(container, "unset")
       old_bit
     else
       true
@@ -189,15 +199,16 @@ class ref BitSet
     """
     Delete a container from the ART because its last bit has been deleted.
     Raises an error if the container is not present.
+
+    The assertions are into an `ifdef debug` block to prevent string evaluations
+    when in release mode.
     """
     let base = container.get_base()
     let was_present = _containers.get(base) isnt None
     _containers.delete(base)
-    if not was_present then
-      Assert(false,
-            "[BitSet._delete_container] Container with base=" + base.string() +
-            " not present in collection; can't remove it")?
-    end
+    Fact(was_present,
+          "[BitSet._delete_container] Container with base=" + base.string() +
+          " not present in collection; can't remove it")?
 
 
   fun ref _convert[C: _Container](container: _Container): _Container =>
@@ -225,7 +236,11 @@ class ref BitSet
     result
 
 
-  fun ref _restructure(container: _Container): (_Container | None) =>
+  fun ref _restructure(
+    container: _Container,
+    trigger: String val = "")
+    : (_Container | None)
+  =>
     """
     Change the type of container if need for storage or performance optimization.
     The given `container` has its content transferred to a new optimized, bit
@@ -237,9 +252,13 @@ class ref BitSet
 
     When a container is empty, it is removed from the `BitSet`. In that case,
     `None` is returned.
+
+    `trigger` is the name of the calling `BitSet` method, recorded in log output
+    when a `BitSetLog` is attached.
     """
     // A container is removed from the collection of containers when it is empty.
     if container.is_empty() then
+      _log_delete(container, trigger)
       try
         _delete_container(container)?
       end
@@ -251,14 +270,16 @@ class ref BitSet
       // A `_BitRange` is transformed to a `_BitArray` when it is under-capacity.
       if (cont.cardinality() < _Bits.bitrange_min_capacity()) and
          (cont.cardinality() >= _Bits.bitarray_min_capacity()) then
+        _log_convert(cont, "BA", trigger)
         let new_container: _Container = _convert[_BitArray](cont)
         _store_container(new_container)
         return new_container
       end
     | let cont: _BitArray =>
       // A `_BitArray` is transformed to a `_BitRange` when it is over-capacity.
-      if (cont.cardinality() >= _Bits.bitarray_max_capacity()) and
+      if (cont.cardinality() >= _Bits.bitrange_min_capacity()) and
          (cont.cardinality() < _Bits.bitrange_max_capacity()) then
+        _log_convert(cont, "BR", trigger)
         let new_container: _Container = _convert[_BitRange](cont)
         _store_container(new_container)
         return new_container
@@ -269,12 +290,14 @@ class ref BitSet
       if (card < _Bits.bitarray_max_capacity()) and
          (num_runs >= (card / 2)) then
         // Better as _BitArray: too many runs relative to cardinality
+        _log_convert(cont, "BA", trigger)
         let new_container: _Container = _convert[_BitArray](cont)
         _store_container(new_container)
         return new_container
       elseif (card >= _Bits.bitarray_max_capacity()) and
              (num_runs > _Bits.bitrle_max_runs()) then
         // Better as _BitRange: too many runs for RLE to be efficient
+        _log_convert(cont, "BR", trigger)
         let new_container: _Container = _convert[_BitRange](cont)
         _store_container(new_container)
         return new_container
@@ -292,6 +315,55 @@ class ref BitSet
     | let ba: _BitArray box => ba.clone()
     | let br: _BitRange box => br.clone()
     | let rle: _BitRLE box => rle.clone()
+    end
+
+
+  // - Instrumentation helpers ---------------------------------------------------
+
+  fun box _cname(c: _Container box): String =>
+    """
+    Short type-code string for a container, used in log output.
+    Returns `"BitAArray"` for `_BitArray`, `"BitRange"` for `_BitRange`, `"BitRLE"` for `_BitRLE`.
+    """
+    match c
+    | let _: _BitArray box => "BitArray"
+    | let _: _BitRange box => "BitRange"
+    | let _: _BitRLE box => "BitRLE"
+    end
+
+
+  fun ref _log_create(c: _Container, trigger: String val) =>
+    """
+    Emit a CREATE event to the logger, if one is attached.
+    Call this after the first bit operation on a freshly created container,
+    so that `c.cardinality()` reflects the initial content.
+    """
+    match _log
+    | let log: BitSetLog ref =>
+      log.log_create(c.get_base(), _cname(c), c.cardinality(), trigger)
+    end
+
+
+  fun ref _log_convert(c: _Container, to_type: String, trigger: String val) =>
+    """
+    Emit a CONVERT event to the logger, if one is attached.
+    Call this before converting `c` to another type, so that the source
+    cardinality is captured.
+    """
+    match _log
+    | let log: BitSetLog ref =>
+      log.log_convert(c.get_base(), _cname(c), to_type, c.cardinality(), trigger)
+    end
+
+
+  fun ref _log_delete(c: _Container, trigger: String val) =>
+    """
+    Emit a DELETE event to the logger, if one is attached.
+    Call this when a container is removed because it became empty.
+    """
+    match _log
+    | let log: BitSetLog ref =>
+      log.log_delete(c.get_base(), _cname(c), trigger)
     end
 
 
@@ -412,20 +484,22 @@ class ref BitSet
       if (clamped_from == interval_low) and (clamped_to == interval_high) then
         let br = _BitRange.create(base)
         br.set_range(interval_low, interval_high)
+        _log_create(br, "set_range")
         _store_container(br)
       else
         match _get_container(base)
         | (let container: _Container, true) =>
           container.set_range(clamped_from, clamped_to)
-          _restructure(container)
+          _restructure(container, "set_range")
         else
           let range_size = clamped_to - clamped_from
           let new_container = _new_container[_BitArray](base, range_size)
           new_container.set_range(clamped_from, clamped_to)
+          _log_create(new_container, "set_range")
           _store_container(new_container)
           // Restructure might be needed if clamped range is large
           match _get_container(base)
-          | (let c: _Container, true) => _restructure(c)
+          | (let c: _Container, true) => _restructure(c, "set_range")
           end
         end
       end
@@ -452,7 +526,7 @@ class ref BitSet
         match _get_container(base)
         | (let container: _Container, true) =>
           container.unset_range(clamped_from, clamped_to)
-          _restructure(container)
+          _restructure(container, "unset_range")
         end
       end
       base = base + 1
@@ -477,25 +551,27 @@ class ref BitSet
         | (let container: _Container, true) =>
           let inverted = container.invert()
           _store_container(inverted)
-          _restructure(inverted)
+          _restructure(inverted, "flip_range")
         else
           let br = _BitRange.create(base)
           br.set_range(interval_low, interval_high)
+          _log_create(br, "flip_range")
           _store_container(br)
         end
       else
         match _get_container(base)
         | (let container: _Container, true) =>
           container.flip_range(clamped_from, clamped_to)
-          _restructure(container)
+          _restructure(container, "flip_range")
         else
           let range_size = clamped_to - clamped_from
           let new_container = _new_container[_BitArray](base, range_size)
           new_container.flip_range(clamped_from, clamped_to)
+          _log_create(new_container, "flip_range")
           _store_container(new_container)
           match _get_container(base)
           | (let c: _Container, true) =>
-            _restructure(c)
+            _restructure(c, "flip_range")
           end
         end
       end

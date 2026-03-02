@@ -46,16 +46,21 @@ class _BitRange
     Checks that `_BitRange` contracts are respected:
     * A new bit `index` that we access through the `_BitRange` must be in the
     open interval `[2^16 * _base, 2^16 * (_base + 1))`.
-    """
-    try
-      Assert((index >= _Bits.get_index(_base, 0)) and
-             (index < _Bits.get_index(_base + 1, 0)),
-            "[_BitRange._ensure] Can't access bit with index " + index.string() +
-            " in _BitRange interval [" + _Bits.get_index(_base, 0).string() + ", " +
-            _Bits.get_index(_base + 1, 0).string() + "). Check the code...",
-            true)?
-    end
 
+    The assertions are into an `ifdef debug` block to prevent string evaluations
+    when in release mode.
+    """
+    ifdef debug then
+      try
+        Assert((index >= _Bits.get_index(_base, 0)) and
+              (index < _Bits.get_index(_base + 1, 0)),
+              "[_BitRange._ensure] Can't access bit with index " + index.string() +
+              " in _BitRange interval [" + _Bits.get_index(_base, 0).string() + ", " +
+              _Bits.get_index(_base + 1, 0).string() + "). Check the code...",
+              true)?
+      end
+    end
+    
 
   fun get_base(): USize =>
     """

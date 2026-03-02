@@ -40,14 +40,19 @@ class ref _BitRLE
   fun _ensure(index: USize) =>
     """
     Checks that the `index` is within this container's interval.
+
+    The assertions are into an `ifdef debug` block to prevent string evaluations
+    when in release mode.
     """
-    try
-      Assert((index >= _Bits.get_index(_base, 0)) and
-             (index < _Bits.get_index(_base + 1, 0)),
-            "[_BitRLE._ensure] Can't access bit with index " + index.string() +
-            " in _BitRLE interval [" + _Bits.get_index(_base, 0).string() + ", " +
-            _Bits.get_index(_base + 1, 0).string() + "). Check the code...",
-            true)?
+    ifdef debug then
+      try
+        Assert((index >= _Bits.get_index(_base, 0)) and
+              (index < _Bits.get_index(_base + 1, 0)),
+              "[_BitRLE._ensure] Can't access bit with index " + index.string() +
+              " in _BitRLE interval [" + _Bits.get_index(_base, 0).string() + ", " +
+              _Bits.get_index(_base + 1, 0).string() + "). Check the code...",
+              true)?
+      end
     end
 
 

@@ -32,7 +32,7 @@ actor Main
     _n = try
         env.args(1)?.usize()?
       else
-        1_000_000_000
+        1_000_000
       end
     env.out.print("Finding all prime numbers < " + _n.string())
 

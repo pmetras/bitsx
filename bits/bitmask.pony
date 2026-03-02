@@ -57,19 +57,24 @@ primitive BitMaskDecoder[A: (Unsigned & UnsignedInteger[A])]
     truncation.
 
     Print error message in case of error.
-    """
-    Assert(m._1 < m._2,
-           "[BitMaskDecoder._check_mask] Lower bound (" + m._1.string() +
-           ") of BitMaskRange must be inferior to higher bound (" +
-           m._2.string() + ")")?
-    Assert(m._2 <= USize.from[A](A.min_value().bitwidth()),
-           "[BitMaskDecoder._check_mask] Higher bound (" +
-           m._2.string() + ") of BitMaskRange must be less than type width (" +
-           A.min_value().bitwidth().string() + ")")?
-    Assert((((A.from[USize](1) <<A.from[USize](m._2 - m._1)) - A.from[USize](1)) and value) == value,
-           "[BitMaskDecoder._check_mask] The value (" + value.string() +
-           ") is too large to fit in " + (m._2 - m._1).string() + " bits")?
 
+    The assertions are into an `ifdef debug` block to prevent string evaluations
+    when in release mode.
+    """
+    ifdef debug then
+      Assert(m._1 < m._2,
+            "[BitMaskDecoder._check_mask] Lower bound (" + m._1.string() +
+            ") of BitMaskRange must be inferior to higher bound (" +
+            m._2.string() + ")")?
+      Assert(m._2 <= USize.from[A](A.min_value().bitwidth()),
+            "[BitMaskDecoder._check_mask] Higher bound (" +
+            m._2.string() + ") of BitMaskRange must be less than type width (" +
+            A.min_value().bitwidth().string() + ")")?
+      Assert((((A.from[USize](1) <<A.from[USize](m._2 - m._1)) - A.from[USize](1)) and value) == value,
+            "[BitMaskDecoder._check_mask] The value (" + value.string() +
+            ") is too large to fit in " + (m._2 - m._1).string() + " bits")?
+    end
+    
 
 primitive ArrayBitMaskDecoder[A: (Unsigned & UnsignedInteger[A])]
   """

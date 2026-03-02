@@ -17,6 +17,11 @@ use "collections"
 
 use "../../bits"
 
+// Force the garbage collector to reclaim memory freed by BitSet container
+// transformations (e.g. _BitRange → _BitArray) before the next allocation.
+use @pony_ctx[Pointer[None]]()
+use @pony_triggergc[None](ctx: Pointer[None])
+
 actor Main
   let _n: USize
   let _sieve: BitSet
@@ -37,7 +42,7 @@ actor Main
     _n = try
         env.args(1)?.usize()?
       else
-        1_000_000_000
+        1_000_000
       end
     env.out.print("Finding all prime numbers < " + _n.string())
 
@@ -56,6 +61,7 @@ actor Main
         for j in Range(i + i, _n, i) do
           _sieve.unset(j)
         end
+        @pony_triggergc(@pony_ctx())  // hint GC after each prime's sweep
       end
     end
 

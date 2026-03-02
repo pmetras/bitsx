@@ -19,6 +19,12 @@ primitive Assert
   supplied error message to stderr and raise an error. If `abort` is
   true, then program execution will stop in debug mode, printing
   location where the condition was violated.
+
+  Note that the `Assert` is a void operation in release mode, but evaluation
+  of its parameters is not. Particularly, if you build a `msg` string from the
+  context of the call, this operation will always occur, even in release mode.
+  To prevent this, that can create new `String` and other objects, you should
+  guard the `Assert(...)` calls into an `ifdef debug then ... Assert(...) ... end` block.
   """
   fun apply(test: Bool, msg: String = "", abort: Bool = false, loc: SourceLoc = __loc) ? =>
     ifdef debug then
@@ -36,6 +42,7 @@ primitive Assert
         error
       end
     end
+
 
 primitive Fact
   """
