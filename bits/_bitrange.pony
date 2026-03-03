@@ -261,6 +261,16 @@ class _BitRange
     end
 
 
+  fun clone_with_base(new_base: USize): _BitRange ref^ =>
+    """
+    Create a deep copy of this `_BitRange` but with a new base.
+    """
+    let twin = _BitRange.create(new_base)
+    twin._get_bitmap()._get_bits_array().clear()
+    twin._get_bitmap()._get_bits_array().append(_bits._get_bits_array())
+    twin
+
+
   fun clone(): _BitRange ref^ =>
     """
     Create a deep copy of this `_BitRange` with the same base and bitmap.

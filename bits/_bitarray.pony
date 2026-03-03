@@ -77,6 +77,13 @@ class ref _BitArray
     _bits.values()
 
 
+  fun _get_bits(): this->Array[U16] =>
+    """
+    Package-private accessor for the internal array of set bits.
+    """
+    _bits
+
+
   fun get_base(): USize =>
     """
     Get the base of interval `[2^16 * _base, 2^16 * (_base + 1))` that is used
@@ -349,6 +356,15 @@ class ref _BitArray
     as a `_BitRLE` run expansion.
     """
     _bits.push(v)
+
+
+  fun clone_with_base(new_base: USize): _BitArray ref^ =>
+    """
+    Create a deep copy of this `_BitArray` but with a new base.
+    """
+    let twin = _BitArray.create(new_base, size())
+    twin._get_bits().append(_bits)
+    twin
 
 
   fun clone(): _BitArray ref^ =>

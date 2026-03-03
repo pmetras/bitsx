@@ -362,6 +362,13 @@ class BitMap is Stringable
     end
 
 
+  fun _get_bits_array(): this->Array[U64] =>
+    """
+    Package-private accessor for the internal array of bits.
+    """
+    _bits
+
+
   // - Miscelaneous functions --------------------------------------------------
 
   fun ref clear() =>
@@ -502,10 +509,10 @@ class BitMap is Stringable
 
     var i_max: USize = 0
     if i_min != _size() then
-      for i in Range(_size() - 1, -1, -1) do
+      for i' in Range(_size() - 1, -1, -1) do
         // Range loop OK with USize: -1 wraps to USize.max_value()
-        if _get_item(i) != 0 then
-          i_max = i
+        if _get_item(i') != 0 then
+          i_max = i'
           break
         end
       end
@@ -1188,7 +1195,7 @@ class BitMap is Stringable
         result = result + "_" + Format.int[U8](x, FormatBinaryBare where prec = 8, width = 8)
       end
     end
-    for i in Range(0, _shift) do
+    for k in Range(0, _shift) do
       result = result + "_00000000_00000000_00000000_00000000_00000000_00000000_00000000_00000000"
     end
     result
@@ -1262,7 +1269,7 @@ class BitMap is Stringable
       end
     end
     if result != "0b" then
-      for i in Range(0, _shift) do
+      for k in Range(0, _shift) do
         if separator then
           result = result + "_00000000_00000000_00000000_00000000_00000000_00000000_00000000_00000000"
         else
@@ -1309,15 +1316,15 @@ class BitMap is Stringable
       end
     end
 
-    for i in Range(0, _shift) do
-      if i != (_shift - 1) then
+    for k in Range(0, _shift) do
+      if k != (_shift - 1) then
         result = result + "0x0000000000000000; "
       else
         result = result + "0x0000000000000000"
       end
       // Line feed every 10 elements
       count = (count + 1) % 10
-      if (count == 0) or (i == (_shift - 1)) then
+      if (count == 0) or (k == (_shift - 1)) then
         result = result + "\n"
       end
     end

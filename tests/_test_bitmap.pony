@@ -301,7 +301,7 @@ class iso _TestConversion is UnitTest
 
   fun apply(h: TestHelper) =>
     //                   0x       81      Add some leading bits to test get_range()
-    let s: String val = "0b_10000001" +
+    let s: String = "0b_10000001" +
     //                            20       2B       9D       7A       9E       2F       E7       2A
                           "_00100000_00101011_10011101_01111010_10011110_00101111_11100111_00101010" +
     //                            BF       66       5E       25       81       0B       8D       79

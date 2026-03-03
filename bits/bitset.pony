@@ -211,6 +211,13 @@ class ref BitSet
           " not present in collection; can't remove it")?
 
 
+  fun _get_containers(): this->ArtTree[_Container] =>
+    """
+    Package-private accessor for the collection of containers.
+    """
+    _containers
+
+
   fun ref _convert[C: _Container](container: _Container): _Container =>
     """
     Change the structure of the `container` parameter to become another type of
@@ -224,7 +231,7 @@ class ref BitSet
       iftype C <: _BitRange then
         for run in rle._get_runs().values() do
           let abs_from = _Bits.get_index(base, run._1)
-          let abs_to = _Bits.get_index(base, run._1 + run._2)
+          let abs_to = _Bits.get_index(base, (run._1.usize() + run._2).u16())
           result.set_range(abs_from, abs_to)
         end
         return result
@@ -238,7 +245,7 @@ class ref BitSet
 
   fun ref _restructure(
     container: _Container,
-    trigger: String val = "")
+    trigger: String = "")
     : (_Container | None)
   =>
     """
@@ -332,7 +339,7 @@ class ref BitSet
     end
 
 
-  fun ref _log_create(c: _Container, trigger: String val) =>
+  fun ref _log_create(c: _Container, trigger: String) =>
     """
     Emit a CREATE event to the logger, if one is attached.
     Call this after the first bit operation on a freshly created container,
@@ -344,7 +351,7 @@ class ref BitSet
     end
 
 
-  fun ref _log_convert(c: _Container, to_type: String, trigger: String val) =>
+  fun ref _log_convert(c: _Container, to_type: String, trigger: String) =>
     """
     Emit a CONVERT event to the logger, if one is attached.
     Call this before converting `c` to another type, so that the source
@@ -356,7 +363,7 @@ class ref BitSet
     end
 
 
-  fun ref _log_delete(c: _Container, trigger: String val) =>
+  fun ref _log_delete(c: _Container, trigger: String) =>
     """
     Emit a DELETE event to the logger, if one is attached.
     Call this when a container is removed because it became empty.
