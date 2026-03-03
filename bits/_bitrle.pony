@@ -681,9 +681,9 @@ class ref _BitRLE
         let abs_to = _Bits.get_index(_base, (r._1.usize() + r._2).u16())
         result.set_range(abs_from, abs_to)
       end
-      for r in rle._get_runs().values() do
-        let abs_from = _Bits.get_index(_base, r._1)
-        let abs_to = _Bits.get_index(_base, (r._1.usize() + r._2).u16())
+      for r_that in rle._get_runs().values() do
+        let abs_from = _Bits.get_index(_base, r_that._1)
+        let abs_to = _Bits.get_index(_base, (r_that._1.usize() + r_that._2).u16())
         result.set_range(abs_from, abs_to)
       end
       _maybe_convert(result)
@@ -764,9 +764,9 @@ class ref _BitRLE
     | let rle: _BitRLE box =>
       // Remove that's runs from this
       let result = clone()
-      for r in rle._get_runs().values() do
-        let abs_from = _Bits.get_index(_base, r._1)
-        let abs_to = _Bits.get_index(_base, (r._1.usize() + r._2).u16())
+      for r_that in rle._get_runs().values() do
+        let abs_from = _Bits.get_index(_base, r_that._1)
+        let abs_to = _Bits.get_index(_base, (r_that._1.usize() + r_that._2).u16())
         result.unset_range(abs_from, abs_to)
       end
       _maybe_convert(result)
@@ -821,9 +821,9 @@ class ref _BitRLE
       // Better as _BitRange. Use run-level set_range for word-level efficiency
       // instead of flipping individual bits.
       let br = _BitRange.create(rle._base)
-      for r in rle._runs.values() do
-        let abs_from = _Bits.get_index(rle._base, r._1)
-        let abs_to = _Bits.get_index(rle._base, (r._1.usize() + r._2).u16())
+      for r_inner in rle._runs.values() do
+        let abs_from = _Bits.get_index(rle._base, r_inner._1)
+        let abs_to = _Bits.get_index(rle._base, (r_inner._1.usize() + r_inner._2).u16())
         br.set_range(abs_from, abs_to)
       end
       br
@@ -867,8 +867,8 @@ class ref _BitRLE
     var in_run = false
     let base_offset = _Bits.get_index(_base, 0)
     var prev_rel: USize = 0
-    for k in bm.keys() do
-      let rel = k - base_offset
+    for key in bm.keys() do
+      let rel = key - base_offset
       if in_run and (rel == (prev_rel + 1)) then
         prev_rel = rel
       else
@@ -888,8 +888,8 @@ class ref _BitRLE
     var run_len: USize = 0
     var in_run = false
     let base_offset = _Bits.get_index(_base, 0)
-    for k in bm.keys() do
-      let rel = (k - base_offset).u16()
+    for key in bm.keys() do
+      let rel = (key - base_offset).u16()
       if in_run and (rel.usize() == (run_start.usize() + run_len)) then
         run_len = run_len + 1
       else

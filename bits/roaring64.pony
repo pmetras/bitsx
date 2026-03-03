@@ -104,6 +104,9 @@ primitive Roaring64Serializer
     if data.size() < 8 then error end
     
     let num_chunks = Endian.read_u64_le(data, 0)?.usize()
+    // Minimum chunk size: 4 (key) + 8 (min 32-bit Roaring bitmap) = 12 bytes
+    if data.size() < (8 + (12 * num_chunks)) then error end
+
     var pos: USize = 8
     
     let bs = BitSet.create()
@@ -113,6 +116,7 @@ primitive Roaring64Serializer
       
       // Calculate chunk size from its header
       let chunk_size = _Roaring32HeaderHelper.get_serialized_size(data, pos)?
+      if (pos + chunk_size) > data.size() then error end
       
       let chunk_data = Array[U8].create(chunk_size)
       chunk_data.append(data, pos, chunk_size)

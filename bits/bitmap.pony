@@ -509,10 +509,10 @@ class BitMap is Stringable
 
     var i_max: USize = 0
     if i_min != _size() then
-      for i' in Range(_size() - 1, -1, -1) do
+      for i_back in Range(_size() - 1, -1, -1) do
         // Range loop OK with USize: -1 wraps to USize.max_value()
-        if _get_item(i') != 0 then
-          i_max = i'
+        if _get_item(i_back) != 0 then
+          i_max = i_back
           break
         end
       end
@@ -1094,10 +1094,10 @@ class BitMap is Stringable
 
       // We use Brian Kernighan's algorithm
       // (https://graphics.stanford.edu/~seander/bithacks.html#CountBitsSetKernighan)
-      var v' = v
-      while v' != 0 do
+      var v_temp = v
+      while v_temp != 0 do
         card = card + 1
-        v' = v' and (v' - 1)
+        v_temp = v_temp and (v_temp - 1)
       end
       */
       // New implementation using Pony/LLVM intrinsic `ctpop`.

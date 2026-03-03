@@ -164,6 +164,10 @@ primitive Roaring32Serializer
       num_containers = (cookie >> 16).usize() + 1
       header_pos = 4
       
+      // Basic size check: headers + run indicators
+      let min_header_size = header_pos + ((num_containers + 7) / 8) + (4 * num_containers)
+      if data.size() < min_header_size then error end
+
       // Run Indicators
       let is_run = Array[Bool].init(false, num_containers)
       for idx in Range(0, num_containers) do
@@ -185,14 +189,17 @@ primitive Roaring32Serializer
       header_pos = header_pos + (4 * num_containers)
       
       // Offset Header
-      // Check if Offset Header is present.
-      if (header_pos + 4) <= data.size() then
+      if (header_pos + (4 * num_containers)) <= data.size() then
         let first_offset = Endian.read_u32_le(data, header_pos)?.usize()
         if first_offset == (header_pos + (4 * num_containers)) then
           // Offset Header IS present
           let offsets = Array[USize].create(num_containers)
+          var prev_offset: USize = 0
           for idx in Range(0, num_containers) do
-            offsets.push(Endian.read_u32_le(data, header_pos + (idx * 4))?.usize())
+            let off = Endian.read_u32_le(data, header_pos + (idx * 4))?.usize()
+            if (off < prev_offset) or (off >= data.size()) then error end
+            offsets.push(off)
+            prev_offset = off
           end
           header_pos = header_pos + (4 * num_containers)
           
@@ -210,6 +217,7 @@ primitive Roaring32Serializer
               for r in Range(0, num_runs) do
                 let start = Endian.read_u16_le(data, pos)?
                 let len = Endian.read_u16_le(data, pos + 2)?.usize() + 1
+                if (start.usize() + len) > 65536 then error end
                 rle._get_runs().push((start, len))
                 pos = pos + 4
               end
@@ -239,7 +247,7 @@ primitive Roaring32Serializer
         end
       end
 
-      // NO Offset Header (or failed check)
+      // NO Offset Header
       var pos = header_pos
       let bs = BitSet.create()
       for idx in Range(0, num_containers) do
@@ -254,6 +262,7 @@ primitive Roaring32Serializer
           for r in Range(0, num_runs) do
             let start = Endian.read_u16_le(data, pos)?
             let len = Endian.read_u16_le(data, pos + 2)?.usize() + 1
+            if (start.usize() + len) > 65536 then error end
             rle._get_runs().push((start, len))
             pos = pos + 4
           end
@@ -288,6 +297,10 @@ primitive Roaring32Serializer
         return BitSet.create()
       end
 
+      // Basic size check: headers + offsets
+      let min_header_size = header_pos + (8 * num_containers)
+      if data.size() < min_header_size then error end
+
       // Descriptive Header
       let keys = Array[U16].create(num_containers)
       let cards = Array[USize].create(num_containers)
@@ -299,9 +312,14 @@ primitive Roaring32Serializer
 
       // Offset Header
       let offsets = Array[USize].create(num_containers)
+      var prev_offset: USize = 0
       for idx in Range(0, num_containers) do
-        offsets.push(Endian.read_u32_le(data, header_pos + (idx * 4))?.usize())
+        let off = Endian.read_u32_le(data, header_pos + (idx * 4))?.usize()
+        if (off < prev_offset) or (off >= data.size()) then error end
+        offsets.push(off)
+        prev_offset = off
       end
+      header_pos = header_pos + (4 * num_containers)
 
       let bs = BitSet.create()
       for idx in Range(0, num_containers) do
