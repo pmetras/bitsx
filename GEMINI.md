@@ -1,10 +1,10 @@
-# bits
+# bitsx
 
 Efficient BitSet data structure with bits manipulation tools, implementing a Roaring64-compatible bitmap for the Pony language.
 
 ## Project Overview
 
-`bits` is a performance-oriented library that provides adaptive storage for large bit sets. It automatically switches between sparse and dense representations (containers) based on the density of the set bits within 2^16-bit intervals.
+`bitsx` is a performance-oriented library that provides adaptive storage for large bit sets. It automatically switches between sparse and dense representations (containers) based on the density of the set bits within 2^16-bit intervals.
 
 ### Key Features
 - **Adaptive Storage**: Automatically chooses between `_BitArray` (sparse), `_BitRange` (dense), and `_BitRLE` (run-length encoded).
@@ -20,7 +20,12 @@ Efficient BitSet data structure with bits manipulation tools, implementing a Roa
     - `_BitRange`: Dense `BitMap` (8 KB, >= 4,096 bits).
     - `_BitRLE`: Sorted array of `(start, length)` pairs (efficient for long runs).
 - **BitMap**: Low-level dense bitmap backed by a `U64` array.
-- **Adaptive Radix Tree (ART)**: Located in `collections/art.pony`, used for indexing containers.
+- **Adaptive Radix Tree (ART)**: Located in `../collectionsx/art_tree.pony`, used for indexing containers.
+- **Serialization & Tooling**:
+    - `Roaring64Serializer` / `Roaring32Serializer`: Implements the Roaring bitmap serialization format for 32-bit and 64-bit sets.
+    - `BitSetLog`: Provides CSV-based instrumentation for tracking container transitions and operations.
+    - `BitMask`: Utilities for fast bitmask generation and manipulation.
+    - `Endian`: Cross-platform byte order utilities for serialization.
 
 ## Build and Test
 
@@ -30,7 +35,7 @@ The project uses `make` for building and testing.
 make test                # Run all unit tests and build examples
 make unit-tests          # Run only unit tests
 make build-examples      # Build example programs (eratosthenes, tcp_packet)
-make docs                # Generate API documentation in build/bits-docs
+make docs                # Generate API documentation in build/bitsx-docs
 make clean               # Remove build artifacts
 ```
 
