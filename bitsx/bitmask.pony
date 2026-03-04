@@ -1,5 +1,5 @@
 
-use "assert"
+use "../assertx"
 use "buffered"
 
 type BitMaskRange is (USize, USize)

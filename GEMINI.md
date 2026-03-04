@@ -20,7 +20,7 @@ Efficient BitSet data structure with bits manipulation tools, implementing a Roa
     - `_BitRange`: Dense `BitMap` (8 KB, >= 4,096 bits).
     - `_BitRLE`: Sorted array of `(start, length)` pairs (efficient for long runs).
 - **BitMap**: Low-level dense bitmap backed by a `U64` array.
-- **Adaptive Radix Tree (ART)**: Located in `stdlib/algorithms/art.pony`, used for indexing containers.
+- **Adaptive Radix Tree (ART)**: Located in `collections/art.pony`, used for indexing containers.
 
 ## Build and Test
 

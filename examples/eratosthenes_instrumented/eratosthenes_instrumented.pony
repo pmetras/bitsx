@@ -40,7 +40,7 @@ A correct, oscillation-free sieve should show:
 
 use "collections"
 
-use "../../bits"
+use "../../bitsx"
 
 actor Main
   let _n: USize

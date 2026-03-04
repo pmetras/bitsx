@@ -7,10 +7,11 @@ packet data. If you want to use it, TEST it!
 """
 
 use "debug"
-use "assert"
 use "format"
 
-use "../../bits"
+use "../../bitsx"
+use "../../assertx"
+
 
 class TCPPacket
   """

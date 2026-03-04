@@ -9,7 +9,7 @@ you need to store and work with a large number of bits.
 dense bitsets where the number of `true` vs `false` bits are balanced. A dense
 bitset can be used to create a sieve of values like in the
 [Sieve of Eratosthenes](https://en.wikipedia.org/wiki/Sieve_of_Eratosthenes)
-used for finding prime numbers (see eratosthenes example).
+used for finding prime numbers (see eratosthenes examples).
 
 ## Main features
 
@@ -24,6 +24,7 @@ used for finding prime numbers (see eratosthenes example).
 - Count the number of bits in the set with `cardinality`.
 - Iterator on bits `true` or `false`, in increasing or decreasing index order.
 - Dump as string representation of hexadecimal `U64` array.
+- Support for [Roaring Serialization Format](https://github.com/RoaringBitmap/RoaringFormatSpec)
 
 ## Code sample
 

@@ -3,7 +3,7 @@
 use "pony_test"
 use "collections"
 
-use "../bits"
+use "../bitsx"
 
 
 primitive PrivateBitSetTests

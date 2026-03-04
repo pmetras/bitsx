@@ -47,11 +47,10 @@ Set algebra uses a two-pointer merge over sorted container arrays with container
 
 **BitMaskDecoder** (`bitmask.pony`): Bit extraction primitives for U64 values and arrays.
 
-The `stdlib/` directory contains supplementary modules:
-- **ArtTree** (`stdlib/algorithms/art.pony`): Generic Adaptive Radix Tree with USize keys, O(k) lookup/insert/delete, path compression, and adaptive node sizing (4→16→48→256 children).
-- **BinarySearch** (`stdlib/algorithms/binary_search.pony`): Binary search utilities.
-- **Assert** (`stdlib/assert/`): Assertion helpers.
-- **GCD** (`stdlib/algorithms/`): Greatest common divisor.
+Directories contains supplementary modules:
+- **ArtTree** (`collections/art.pony`): Generic Adaptive Radix Tree with USize keys, O(k) lookup/insert/delete, path compression, and adaptive node sizing (4→16→48→256 children).
+- **BinarySearch** (`algorithms/binary_search.pony`): Binary search utilities.
+- **Assert** (`assert/`): Assertion helpers.
 
 ## Style
 

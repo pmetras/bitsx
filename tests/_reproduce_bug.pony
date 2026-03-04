@@ -1,9 +1,9 @@
 // Tests to reproduce potential bugs in range operations at boundaries.
 
 use "pony_test"
-use "collections"
+use "../collectionsx"
 
-use "../bits"
+use "../bitsx"
 
 primitive ReproduceBugTests
   fun tests(test: PonyTest) =>

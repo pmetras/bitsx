@@ -10,7 +10,7 @@ the bitset is densely filled and we use the `BitMap` data structure. See
 
 use "collections"
 
-use "../../bits"
+use "../../bitsx"
 
 actor Main
   let _n: USize

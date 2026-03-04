@@ -1,6 +1,8 @@
 use "pony_test"
 use "collections"
-use "../bits"
+
+use "../collectionsx"
+use "../bitsx"
 
 primitive RoaringTests is TestList
   fun tag tests(test: PonyTest) =>

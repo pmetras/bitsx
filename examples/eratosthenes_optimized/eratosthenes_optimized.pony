@@ -24,7 +24,7 @@ smaller prime factor.
 
 use "collections"
 
-use "../../bits"
+use "../../bitsx"
 
 actor Main
   let _n: USize

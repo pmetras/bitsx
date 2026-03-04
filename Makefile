@@ -2,7 +2,7 @@
 config ?= debug
 
 # The name of the Pony package
-PACKAGE := bits
+PACKAGE := bitsx
 
 # The compiler to use. In that case, a development version to debug the compiler in case of problem.
 COMPILE_WITH := ~/.local/share/ponyup/bin/ponyc
@@ -11,7 +11,7 @@ COMPILE_WITH := ~/.local/share/ponyup/bin/ponyc
 # Where the executable are placed: build/debug or build/release
 BUILD_DIR ?= build/$(config)
 
-# Package main sources are in a directory with the same name as the package, i.e. 'bits'
+# Package main sources are in a directory with the same name as the package, i.e. 'bitsx'
 SRC_DIR := $(PACKAGE)
 
 # Examples are in the example directory
@@ -24,7 +24,7 @@ TESTS_EXE := tests
 # The name of the tests binary: build/debug/tests or build/release/tests
 tests_binary := $(BUILD_DIR)/$(TESTS_EXE)
 
-# API doc is generated into build/bits-docs
+# API doc is generated into build/bitsx-docs
 DOCS_DIR := build/$(PACKAGE)-docs
 
 # Check that config is one of debug or release
@@ -41,7 +41,7 @@ else
 	PONYC = $(COMPILE_WITH) --debug
 endif
 
-# Find all source files from the 'bits' directory. Note that extra Pony files are in the 'algorithms' directory...
+# Find all source files from the 'bitsx' directory.
 SOURCE_FILES := $(shell find $(SRC_DIR) -name '*.pony')
 
 # Collect all examples from Pony files in example directory

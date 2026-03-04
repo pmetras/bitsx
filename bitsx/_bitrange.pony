@@ -1,8 +1,8 @@
 use "debug"
 use "format"
-use "collections"
+use "../collectionsx"
 
-use "../stdlib/assert"
+use "../assertx"
 
 class _BitRange
   """

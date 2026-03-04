@@ -15,7 +15,7 @@ are set and primes are the unset bits.
 
 use "collections"
 
-use "../../bits"
+use "../../bitsx"
 
 // Force the garbage collector to reclaim memory freed by BitSet container
 // transformations (e.g. _BitRange → _BitArray) before the next allocation.

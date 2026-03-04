@@ -7,7 +7,7 @@ use "time"
 use "collections"
 use "format"
 
-use "../bits"
+use "../bitsx"
 
 
 primitive BitMapTests

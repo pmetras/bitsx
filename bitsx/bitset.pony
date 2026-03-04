@@ -1,8 +1,8 @@
 use "debug"
 
-use "../stdlib/algorithms"
-use "../stdlib/collections"
-use "../stdlib/assert"
+use "../algorithmsx"
+use "../collectionsx"
+use "../assertx"
 
 
 type _Container is (_BitArray | _BitRange | _BitRLE)

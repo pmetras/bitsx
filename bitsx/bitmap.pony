@@ -1,8 +1,9 @@
-use "../stdlib/assert"
-
 use "debug"
 use "format"
 use "collections"
+
+use "../collectionsx"
+use "../assertx"
 
 
 class BitMap is Stringable

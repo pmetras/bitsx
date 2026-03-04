@@ -1,6 +1,6 @@
 use "pony_test"
 
-use "../bits"
+use "../bitsx"
 
 actor Main is TestList
   new create(env: Env) =>
@@ -12,7 +12,6 @@ actor Main is TestList
     BitMapTests.tests(test)
     PrivateBitSetTests.tests(test)
     PrivateBitRLETests.tests(test)
-    ArtTreeTests.tests(test)
     ReproduceBugTests.tests(test)
     RoaringTests.tests(test)
     RoaringDataTests.tests(test)
