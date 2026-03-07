@@ -82,24 +82,6 @@ Numerous tests validate each methods.
 
 ## TODO and future improvements
 
-[X] Add conversion functions `u64()`, `u32()`, ... `i8()`.
 [ ] Add `width` parameter to formated_string.
-[ ] Check capabilities of functions that return `BitSet`s or `BitRange`s. For
-    instance, what capability should `fun clone(): BitSet` return?
-[X] Rename `Bitset` to `BitRange` to be a left-bounded (low bit bound) range of
-    bits. Each `BitRange` is defined as `[low; high)`. Then we can define a
-    `Bitset` as a union of `BitRange`s. See if the public API can remain stable.
-[X] Add `base` parameter in constructor to shift the `BitRange` by `base` bits.
-[X] Add option to prevent automatic resizing.
-[ ] Change `BitMap._ensure(needed_capacity)` to `BitMap._ensure(index)` to check
-    `BitMap` invariant in a central place. Or let `_ensure` for array size and
-    create a broader invariant.
 [ ] Replace descending `Range` by `Reverse`, better fit for `USize`? Impact with
     new `Range` RFC?
-[X] Support sliced arrays. Presently, the `_bits` array is indexed from 0 to the
-    highest bit in the set with index N. If there is only one bit in that set, we
-    allocate N/8 bytes of memory to store that set. If instead we keep the lower
-    and higher bounds of the set, we could reduce the size of the underlying array.
-[X] Include bitset representation for better support of sparse sets.
-[ ] Replace `delta` by corresponding `that._shift - _shift` and clean the code from
-    extra tests.

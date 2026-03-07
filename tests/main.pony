@@ -12,6 +12,5 @@ actor Main is TestList
     BitMapTests.tests(test)
     PrivateBitSetTests.tests(test)
     PrivateBitRLETests.tests(test)
-    ReproduceBugTests.tests(test)
     RoaringTests.tests(test)
     RoaringDataTests.tests(test)

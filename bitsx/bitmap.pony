@@ -180,6 +180,27 @@ class BitMap is Stringable
     _shift
 
 
+  fun _get_internal_bound(): USize =>
+    """
+    Return the exclusive upper bound of valid bit indices within the internal
+    array coordinate space (i.e. relative to `_shift * 64`). This equals
+    `_high - (_shift * 64)` and differs from `size()` (which is `_high - _low`)
+    when `_low % 64 != 0`. Used by iterators to correctly bound their scan.
+    """
+    _high - (_shift * U64(0).bitwidth().usize())
+
+
+  fun _get_low_mod(): USize =>
+    """
+    Return the inclusive lower bound of valid bit indices within the internal
+    array coordinate space (i.e. relative to `_shift * 64`). This equals
+    `_low % 64` and is zero when `_low` is 64-bit aligned. When non-zero,
+    positions `[0, _low % 64)` in the first backing word are padding and must
+    not be yielded by iterators.
+    """
+    _low % U64(0).bitwidth().usize()
+
+
   fun _get_item(offset: USize): U64 =>
     """
     Get the content of the `_bits` array at index `offset`. This private method
@@ -1739,10 +1760,19 @@ class _BitMapKeyIterator is Iterator[USize]
     Cache of the absolute index found when checking for existence of next bit.
     """
 
+  let _min_index: USize
+    """
+    The inclusive lower bound of valid bit indices within the internal array
+    coordinate space (i.e. relative to `_shift * 64`). Equals `_low % 64`.
+    Positions `[0, _min_index)` in the first backing word are padding bits that
+    do not belong to the bitmap's logical range and must never be yielded.
+    """
+
   let _max_index: USize
     """
-    The maximum valid bit index (exclusive) within the bitmap's logical range,
-    relative to the internal array (i.e. `_high - _low`).
+    The exclusive upper bound of valid bit indices within the internal array
+    coordinate space (i.e. relative to `_shift * 64`). Equals
+    `_high - _shift * 64`.
     """
 
   new create(bs: BitMap box, forward: Bool = true, tb: Bool = true) =>
@@ -1756,11 +1786,12 @@ class _BitMapKeyIterator is Iterator[USize]
     _forward = forward
     _unset = not tb
     _shift = bs._get_shift()
-    _max_index = bs.size()
+    _min_index = bs._get_low_mod()
+    _max_index = bs._get_internal_bound()
     let width = U64(0).bitwidth().usize()
     if forward then
       _offset = 0
-      _pos = 0
+      _pos = _min_index
       _found = false
       _index_found = 0
     else
@@ -1826,14 +1857,24 @@ class _BitMapKeyIterator is Iterator[USize]
       while _index_found != 0 do
         let h = _bs._get_item(_offset)
         repeat
+          let idx = (_offset * width) + _pos
+          if idx < _min_index then
+            // Entered the padding region — no more valid bits
+            _index_found = 0
+            return false
+          end
           if ((not _unset) and ((h and mask) != 0)) or
               (_unset and ((h and mask) == 0)) then
             _found = true
-            _index_found = (_offset * width) + _pos + shift_bits
+            _index_found = idx + shift_bits
             return true
           else
-            mask = mask >> 1
-            _pos = _pos - 1
+            if _pos == 0 then
+              mask = 0 // Force inner loop exit without underflowing _pos
+            else
+              mask = mask >> 1
+              _pos = _pos - 1
+            end
           end
         until mask == 0 end
 
@@ -1914,6 +1955,15 @@ class _BitMapValueIterator is Iterator[Bool]
     Do we iterate over non-significant leading 0?
     """
 
+  let _has_bits: Bool
+    """
+    Pre-computed empty-set guard. `false` when there is nothing to iterate:
+    - For `leading_0 = false`: the bitmap has no set bits (`is_empty()`).
+    - For `leading_0 = true`: the backing array is completely absent (`_size() == 0`).
+    Stored separately to avoid the ambiguity between "empty set" and "bit 0 is
+    the maximum set bit", both of which produce `_max_offset = _max_pos = 0`.
+    """
+
   let _max_offset: USize
     """
     The maximum index in `_bs._bits` where we can go up to.
@@ -1940,24 +1990,29 @@ class _BitMapValueIterator is Iterator[Bool]
     the direction, increasing indices (`forward = true`) or decreasing (`forward
     = false`).
 
-    The `leading_0` value is set to `true` when one wants to iterated on usually
+    The `leading_0` value is set to `true` when one wants to iterate on usually
     non-significant Big-endian bits (i.e. bits higher than `max`).
     """
     _bs = bs
     _forward = forward
     _leading_0 = leading_0
-    let max = if leading_0 then
+    _has_bits = if leading_0 then bs._size() > 0 else not bs.is_empty() end
+    
+    let max = if not _has_bits then
+        0 // sentinel; won't be used because has_next() returns false early
+      elseif leading_0 then
         (bs._size() * U64(0).bitwidth().usize()) - 1
       else
         try bs.max()? else 0 end
       end
+
     _max_offset = max / U64(0).bitwidth().usize()
     _max_pos = max % U64(0).bitwidth().usize()
     if forward then
       _offset = 0
       _pos = 0
     else
-      // The case where `bs` is empty is treated in `next` so the following
+      // The case where `bs` is empty is treated in `has_next` so the following
       // initialization can't cause damages.
       _offset = _max_offset
       _pos = _max_pos
@@ -1969,8 +2024,10 @@ class _BitMapValueIterator is Iterator[Bool]
     Check if there are other bits available in the `BitMap`, depending on the
     iteration direction.
     """
-    // Case of the empty set
-    if (_max_offset == 0) and (_max_pos == 0) then
+    // Case of the empty set: use the pre-computed flag rather than checking
+    // _max_offset/_max_pos, which are 0 for both "no set bits" and "bit 0 is
+    // the maximum", causing a false negative when only bit 0 is set.
+    if not _has_bits then
       return false
     end
 

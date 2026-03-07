@@ -32,6 +32,11 @@ primitive BitMapTests
     test(_TestInclusion)
     test(_TestIntersect)
     test(_TestIterators)
+    test(_TestIteratorsWithShift)
+    test(_TestKeysIteration)
+    test(_TestValuesIteration)
+    test(_TestUnsetKeys)
+    test(_TestMinIndexEdge)
     test(_TestAlgebra)
     test(_TestMin)
     test(_TestNotOp)
@@ -1196,6 +1201,211 @@ class iso _TestIterators is UnitTest
     end
     h.log("counter = " + counter.string())
     h.assert_true(counter == 0)
+
+
+class iso _TestIteratorsWithShift is UnitTest
+  """
+  Iterates over shifted bitmaps.
+  """
+  fun name(): String =>
+    "bits/bitmap/Iterators with shift"
+
+  fun apply(h: TestHelper) =>
+    h.log("Iterators with shift")
+    let b = BitMap(70, 100)
+    b.set(70)
+    b.set(99)
+    
+    h.log("Forward keys")
+    var count: USize = 0
+    for k in b.keys() do
+      if count == 0 then
+        h.assert_eq[USize](70, k)
+      elseif count == 1 then
+        h.assert_eq[USize](99, k)
+      end
+      count = count + 1
+    end
+    h.assert_eq[USize](2, count)
+    
+    h.log("Backward keys")
+    count = 0
+    for k in b.keys(false) do
+      if count == 0 then
+        h.assert_eq[USize](99, k)
+      elseif count == 1 then
+        h.assert_eq[USize](70, k)
+      end
+      count = count + 1
+    end
+    h.assert_eq[USize](2, count)
+
+    h.log("Values (bit 0)")
+    let b2 = BitMap(0, 10)
+    b2.set(0)
+    count = 0
+    var bit0_found = false
+    for v in b2.values() do
+      if (count == 0) and v then
+        bit0_found = true
+      end
+      count = count + 1
+    end
+    h.assert_true(bit0_found)
+    h.assert_eq[USize](1, count)
+
+class iso _TestKeysIteration is UnitTest
+  fun name(): String => "bitsx/BitMap/keys"
+
+  fun apply(h: TestHelper) =>
+    let b = BitMap(70, 100)
+    b.set(70)
+    b.set(99)
+    
+    var count: USize = 0
+    for k in b.keys() do
+      if count == 0 then
+        h.assert_eq[USize](70, k)
+      elseif count == 1 then
+        h.assert_eq[USize](99, k)
+      end
+      count = count + 1
+    end
+    h.assert_eq[USize](2, count)
+    
+    // Backward
+    count = 0
+    for k in b.keys(false) do
+      if count == 0 then
+        h.assert_eq[USize](99, k)
+      elseif count == 1 then
+        h.assert_eq[USize](70, k)
+      end
+      count = count + 1
+    end
+    h.assert_eq[USize](2, count)
+
+class iso _TestValuesIteration is UnitTest
+  fun name(): String => "bitsx/BitMap/values"
+
+  fun apply(h: TestHelper) =>
+    let b = BitMap(0, 10)
+    b.set(0)
+    var count: USize = 0
+    var bit0_found = false
+    for v in b.values() do
+      if count == 0 then
+        if v then bit0_found = true end
+      end
+      count = count + 1
+    end
+    h.assert_true(bit0_found)
+    h.assert_eq[USize](1, count)
+
+
+class iso _TestUnsetKeys is UnitTest
+  """
+  Verify that keys(tb=false) on a bitmap whose _low is not 64-bit aligned does
+  not yield any padding bits (absolute indices [_shift*64, _low)).
+
+  BitMap(70, 100) has _shift=1, _min_index=6, padding at absolute [64, 70).
+  With bits 70 and 99 set the unset bits are exactly 71..98 (28 bits).
+  Bug A (forward): old code started at _pos=0, yielding padding as unset bits.
+  Bug B (backward): old code had no lower-bound guard, yielding padding after
+  the lowest unset bit was returned.
+  """
+  fun name(): String => "bitsx/BitMap/keys/unset_no_padding"
+
+  fun apply(h: TestHelper) =>
+    let b = BitMap(70, 100)
+    b.set(70)
+    b.set(99)
+    // Valid unset bits: 71..98 inclusive = 28 bits.
+
+    // Forward unset — must start at 71, not at padding bit 64.
+    var count: USize = 0
+    var first_k: USize = 0
+    var last_k: USize = 0
+    for k in b.keys(true, false) do
+      if count == 0 then first_k = k end
+      last_k = k
+      count = count + 1
+    end
+    h.assert_eq[USize](28, count,
+      "forward unset count: got " + count.string() + " want 28 (padding would give 34)")
+    h.assert_eq[USize](71, first_k,
+      "forward unset first: got " + first_k.string() + " want 71 (padding would give 64)")
+    h.assert_eq[USize](98, last_k)
+
+    // Backward unset — must stop at 71, not continue into padding bit 69.
+    count = 0
+    for k in b.keys(false, false) do
+      if count == 0 then first_k = k end
+      last_k = k
+      count = count + 1
+    end
+    h.assert_eq[USize](28, count,
+      "backward unset count: got " + count.string() + " want 28 (padding would give 34)")
+    h.assert_eq[USize](98, first_k)
+    h.assert_eq[USize](71, last_k,
+      "backward unset last: got " + last_k.string() + " want 71 (padding would give 64)")
+
+
+class iso _TestMinIndexEdge is UnitTest
+  """
+  Edge case: the lowest set bit is exactly at _low when _low % 64 != 0.
+
+  BitMap(65, 128) has _shift=1, _min_index=1, one padding bit at absolute 64.
+  With only bit 65 set:
+  - set-bit forward/backward must each yield exactly one key: 65.
+  - unset-bit forward must yield 66..127 (62 bits), never 64.
+  - unset-bit backward must yield 127..66 (62 bits), never 64.
+  Bug B: backward used to step past 66 into pos 0 (absolute 64) after the fix
+  of _max_index but before the _min_index guard was added.
+  """
+  fun name(): String => "bitsx/BitMap/keys/min_index_edge"
+
+  fun apply(h: TestHelper) =>
+    let b = BitMap(65, 128)
+    b.set(65)
+
+    // Set-bit forward: exactly bit 65.
+    var count: USize = 0
+    for k in b.keys(true, true) do
+      h.assert_eq[USize](65, k)
+      count = count + 1
+    end
+    h.assert_eq[USize](1, count, "set forward count")
+
+    // Set-bit backward: exactly bit 65.
+    count = 0
+    for k in b.keys(false, true) do
+      h.assert_eq[USize](65, k)
+      count = count + 1
+    end
+    h.assert_eq[USize](1, count, "set backward count")
+
+    // Unset-bit forward: 66..127 = 62 bits; must not include padding bit 64.
+    count = 0
+    var first_k: USize = 0
+    for k in b.keys(true, false) do
+      if count == 0 then first_k = k end
+      count = count + 1
+    end
+    h.assert_eq[USize](62, count, "unset forward count")
+    h.assert_eq[USize](66, first_k,
+      "unset forward first: got " + first_k.string() + " want 66 (padding would give 64)")
+
+    // Unset-bit backward: 127..66 = 62 bits; must not include padding bit 64.
+    count = 0
+    var last_k: USize = 0
+    for k in b.keys(false, false) do
+      last_k = k
+      count = count + 1
+    end
+    h.assert_eq[USize](62, count, "unset backward count")
+    h.assert_eq[USize](66, last_k,
+      "unset backward last: got " + last_k.string() + " want 66 (padding would give 64)")
 
 
 class iso _TestAlgebra is UnitTest
