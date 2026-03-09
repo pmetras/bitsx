@@ -161,6 +161,33 @@ class BitMap is Stringable
     _high = (offset * width) + pos
 
 
+  new from_u16_array(digits: Array[U16] box, n_bits: USize) =>
+    """
+    Create a new `BitMap` of exactly `n_bits` bits (interval `[0, n_bits)`),
+    packed from a little-endian `Array[U16]`. Each U64 word holds four U16
+    digits. Bits beyond `digits.size() * 16` are zero-initialised.
+
+    This constructor is intended for converting sign-magnitude integers
+    (e.g. `MPInt._digits`) into a two's complement `BitMap` for bitwise ops.
+    """
+    let width = U64(0).bitwidth().usize()
+    _low = 0
+    _high = n_bits
+    _shift = 0
+    let n_words = (n_bits + (width - 1)) / width
+    _bits = Array[U64].init(0, n_words)
+    for j in Range(0, n_words) do
+      var v: U64 = 0
+      for k in Range(0, 4) do
+        let idx = (j * 4) + k
+        if idx < digits.size() then
+          try v = v or (digits(idx)?.u64() << (k * 16).u64()) end
+        end
+      end
+      try _bits(j)? = v end
+    end
+
+
   // - Private functions -------------------------------------------------------
 
   fun _size(): USize =>
@@ -1060,6 +1087,38 @@ class BitMap is Stringable
     result.xor_in_place(that)
 
 
+  fun to_u16_array(n_digits: USize): Array[U16] val =>
+    """
+    Extract `n_digits` U16 values from this `BitMap` (assumes `_low = 0`).
+    Each U64 word holds four U16 digits in little-endian order. Intended for
+    converting a two's complement `BitMap` back to a sign-magnitude digit array
+    (e.g. `MPInt._digits`).
+    """
+    recover val
+      let res = Array[U16](n_digits)
+      for i in Range(0, n_digits) do
+        let word = _get_item(i / 4)
+        res.push(((word >> ((i % 4) * 16).u64()) and 0xFFFF).u16())
+      end
+      res
+    end
+
+
+  fun ref increment(): BitMap =>
+    """
+    Add 1 to the binary value stored in this `BitMap` (assumes `_low = 0`).
+    Carry propagates through the backing `_bits` array. Used for converting
+    sign-magnitude negatives to two's complement: `not_in_place()` then
+    `increment()`.
+    """
+    for i in Range(0, _size()) do
+      let v = _get_item(i) +~ 1
+      _set_item(i, v)
+      if v != 0 then break end
+    end
+    this
+
+
   fun ref and_not_in_place(that: BitMap box): BitMap =>
     """
     Perform the logical `and` operation between this `BitMap` and the complement
@@ -1825,58 +1884,51 @@ class _BitMapKeyIterator is Iterator[USize]
     let width = U64(0).bitwidth().usize()
     let shift_bits = _shift * width
     if _forward then
-      // Increasing indices
-      var mask: U64 = (1 << _pos).u64()
+      // Increasing indices: use ctz to jump to the next set bit in O(1) per word.
       while (_offset < _bs._size()) do
-        let h = _bs._get_item(_offset)
-        repeat
+        let h_raw = _bs._get_item(_offset)
+        // For unset iteration flip the word so that zero bits become 1s.
+        let h = if _unset then not h_raw else h_raw end
+        // Clear bits below _pos (already visited).
+        // When _pos = 0: not(U64(1) - 1) = not(0) = U64.max_value(), keeping all bits.
+        let h_trimmed = h and not((U64(1) << _pos.u64()) - 1)
+        if h_trimmed != 0 then
+          _pos = h_trimmed.ctz().usize()
           let idx = (_offset * width) + _pos
           if idx >= _max_index then
             // Beyond the logical extent of the bitmap
             return false
           end
-          if ((not _unset) and ((h and mask) != 0)) or
-              (_unset and ((h and mask) == 0)) then
-            _found = true
-            _index_found = idx + shift_bits
-            return true
-          else
-            mask = mask << 1
-            _pos = _pos + 1
-          end
-        until mask == 0 end
+          _found = true
+          _index_found = idx + shift_bits
+          return true
+        end
 
         // Start again but with next element in _bits.
         _offset = _offset + 1
         _pos = 0
-        mask = (1 << _pos).u64()
       end
     else
-      // Decreasing indices
-      var mask: U64 = (1 << _pos).u64()
+      // Decreasing indices: use clz to jump to the highest set bit in O(1) per word.
       while _index_found != 0 do
-        let h = _bs._get_item(_offset)
-        repeat
+        let h_raw = _bs._get_item(_offset)
+        // For unset iteration flip the word so that zero bits become 1s.
+        let h = if _unset then not h_raw else h_raw end
+        // Keep only bits [0, _pos]: U64.max_value() >> (63 - _pos).
+        // Avoids the (1 << (_pos+1)) - 1 overflow when _pos = 63.
+        let h_trimmed = h and (U64.max_value() >> (63 - _pos).u64())
+        if h_trimmed != 0 then
+          _pos = 63 - h_trimmed.clz().usize()
           let idx = (_offset * width) + _pos
           if idx < _min_index then
             // Entered the padding region — no more valid bits
             _index_found = 0
             return false
           end
-          if ((not _unset) and ((h and mask) != 0)) or
-              (_unset and ((h and mask) == 0)) then
-            _found = true
-            _index_found = idx + shift_bits
-            return true
-          else
-            if _pos == 0 then
-              mask = 0 // Force inner loop exit without underflowing _pos
-            else
-              mask = mask >> 1
-              _pos = _pos - 1
-            end
-          end
-        until mask == 0 end
+          _found = true
+          _index_found = idx + shift_bits
+          return true
+        end
 
         // Start again but with previous element in _bits.
         if _offset == 0 then
@@ -1884,7 +1936,6 @@ class _BitMapKeyIterator is Iterator[USize]
         end
         _offset = _offset - 1
         _pos = width - 1
-        mask = (1 << _pos).u64()
       end
     end
 
