@@ -1828,7 +1828,7 @@ class iso _TestHexDump is UnitTest
     h.log("hex_dump() for single bit at 0: '[as U64: 0x00000001]'")
     let bs5 = BitMap
     bs5.set(0)
-    h.assert_true(bs5.hex_dump() == "[as U64: 0x00000001]")
+    h.assert_eq[String](bs5.hex_dump(), "[as U64: 0x00000001]")
 
     h.log("hex_dump() for two-word bitmap is longer than single-word dump")
     let bs6 = BitMap(0, 128)
@@ -1840,7 +1840,7 @@ class iso _TestHexDump is UnitTest
     h.assert_true(bs6.hex_dump().size() > bs1.hex_dump().size())
 
     h.log("hex_dump() for all-zeros single-word bitmap")
-    h.assert_true(BitMap(0, 64).hex_dump() == "[as U64: 0x00000000]")
+    h.assert_eq[String](BitMap(0, 64).hex_dump(), "[as U64: 0x00000000]")
 
     h.log("hex_dump() clone produces same dump as original")
     let bs8 = try BitMap.from_string("0b_10110101_11001010")? else BitMap end

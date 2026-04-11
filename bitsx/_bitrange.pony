@@ -1,7 +1,7 @@
 use "debug"
-use "format"
-use "../collectionsx"
 
+use "../formatx"
+use "../collectionsx"
 use "../assertx"
 
 class _BitRange
@@ -51,14 +51,10 @@ class _BitRange
     when in release mode.
     """
     ifdef debug then
-      try
-        Assert((index >= _Bits.get_index(_base, 0)) and
-              (index < _Bits.get_index(_base + 1, 0)),
-              "[_BitRange._ensure] Can't access bit with index " + index.string() +
-              " in _BitRange interval [" + _Bits.get_index(_base, 0).string() + ", " +
-              _Bits.get_index(_base + 1, 0).string() + "). Check the code...",
-              true)?
-      end
+      ((index >= _Bits.get_index(_base, 0)) and (index < _Bits.get_index(_base + 1, 0))) or
+        Fail(Format("[_BitRange._ensure] Can't access bit with index {index}" +
+                    " in _BitRange interval [{}, {}). Check the code...",
+                    [index; _Bits.get_index(_base, 0); _Bits.get_index(_base + 1, 0)]))
     end
     
 

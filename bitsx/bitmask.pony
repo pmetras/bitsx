@@ -1,5 +1,7 @@
 
 use "../assertx"
+use "../formatx"
+
 use "buffered"
 
 type BitMaskRange is (USize, USize)
@@ -29,7 +31,8 @@ primitive BitMaskDecoder[A: (Unsigned & UnsignedInteger[A])]
     """
     Return the value of `x` corresponding to the mask `m`.
     """
-    try _check_mask(m)? end
+    _check_mask(m)
+    
     let low: A = A.from[USize](m._1)
     let high: A = A.from[USize](m._2)
     (x >> low) and ((A.from[USize](1) << (high - low)) - A.from[USize](1))
@@ -41,13 +44,14 @@ primitive BitMaskDecoder[A: (Unsigned & UnsignedInteger[A])]
     value. If `value` can't fit in the bit mask, it is truncated and an error
     message is printed in debug mode.
     """
-    try _check_mask(m)? end
+    _check_mask(m)
+
     let low: A = A.from[USize](m._1)
     let high: A = A.from[USize](m._2)
     x or ((A.max_value() << low) and ((A.from[USize](1) << high) - A.from[USize](1)) and (value << low))
 
 
-  fun _check_mask(m: BitMaskRange, value: A = A.min_value()) ? =>
+  fun _check_mask(m: BitMaskRange, value: A = A.min_value()) =>
     """
     In debug mode, check that the mask tuple is valid:
 
@@ -56,23 +60,24 @@ primitive BitMaskDecoder[A: (Unsigned & UnsignedInteger[A])]
     * If `value != 0`, then `value` can fit in (m.high - m.low) bits without
     truncation.
 
-    Print error message in case of error.
+    Print error message in case of error and stop program execution in debug.
 
     The assertions are into an `ifdef debug` block to prevent string evaluations
     when in release mode.
     """
     ifdef debug then
-      Assert(m._1 < m._2,
-            "[BitMaskDecoder._check_mask] Lower bound (" + m._1.string() +
-            ") of BitMaskRange must be inferior to higher bound (" +
-            m._2.string() + ")")?
-      Assert(m._2 <= USize.from[A](A.min_value().bitwidth()),
-            "[BitMaskDecoder._check_mask] Higher bound (" +
-            m._2.string() + ") of BitMaskRange must be less than type width (" +
-            A.min_value().bitwidth().string() + ")")?
-      Assert((((A.from[USize](1) <<A.from[USize](m._2 - m._1)) - A.from[USize](1)) and value) == value,
-            "[BitMaskDecoder._check_mask] The value (" + value.string() +
-            ") is too large to fit in " + (m._2 - m._1).string() + " bits")?
+      (m._1 < m._2) or
+        Fail(Format("[BitMaskDecoder._check_mask] Lower bound ({})" +
+                    " of BitMaskRange must be inferior to higher bound ({})",
+                    [m._1; m._2]))
+      (m._2 <= USize.from[A](A.min_value().bitwidth())) or
+        Fail(Format("[BitMaskDecoder._check_mask] Higher bound ({})" +
+                    " of BitMaskRange must be less than type width ({})",
+                    [m._2; A.min_value().bitwidth()]))
+      ((((A.from[USize](1) << A.from[USize](m._2 - m._1)) - A.from[USize](1)) and value) == value) or
+        Fail(Format("[BitMaskDecoder._check_mask] The value ({})" +
+                    " is too large to fit in {} bits",
+                    [value; (m._2 - m._1)]))
     end
     
 

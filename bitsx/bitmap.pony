@@ -1,9 +1,9 @@
-use "debug"
-use "format"
 use "collections"
 
+use "../debugx"
 use "../collectionsx"
 use "../assertx"
+use "../formatx"
 
 
 class BitMap is Stringable
@@ -60,10 +60,11 @@ class BitMap is Stringable
     """
     let width = U64(0).bitwidth().usize()
     try
-      Assert(high >= low,
-            "[BitMap.create] Higher bound (" + high.string() +
-            ") of range can't be lower than lower bound (" + low.string() +
-            "). It will be set to " + low.string())?
+      Fact(high >= low,
+           Format("[BitMap.create] Higher bound ({})" +
+                  " of range can't be lower than lower bound ({})."
+                  " It will be set to {}",
+                  [high; low; low]))?
     end
     _low = low
     _high = high.max(low)   // We correct default minimum value...
@@ -111,8 +112,8 @@ class BitMap is Stringable
     // (e.g. h.assert_error tests). Assert is debug-only: a no-op in release
     // mode would let `length - 2` underflow and trigger a gigantic allocation.
     Fact(not ((length < 2) or (s(0)? != '0') or ((s(1)? != 'b') and (s(1)? != 'B'))),
-          "[BitMap.from_string] Initialization string (" + s.substring(0, 8) +
-          "...) must start with '0b' for binary")?
+         Format("[BitMap.from_string] Initialization string ({}...)"
+                " must start with '0b' for binary", s.substring(0, 8)))?
 
     // Allocate `_bits` array if needed and initialize to all bits `false`.
     let len = if (length - 2) == 0
@@ -161,30 +162,62 @@ class BitMap is Stringable
     _high = (offset * width) + pos
 
 
-  new from_u16_array(digits: Array[U16] box, n_bits: USize) =>
+  new from_array[E: (UnsignedInteger[E] & Any val)](digits: Array[E] box, n_bits: USize) =>
     """
     Create a new `BitMap` of exactly `n_bits` bits (interval `[0, n_bits)`),
-    packed from a little-endian `Array[U16]`. Each U64 word holds four U16
-    digits. Bits beyond `digits.size() * 16` are zero-initialised.
+    packed from a little-endian `Array[E]`. Elements are packed into U64 words
+    in order of increasing bit index. Bits beyond `digits.size() * elem_bits`
+    are zero-initialised.
 
-    This constructor is intended for converting sign-magnitude integers
-    (e.g. `MPInt._digits`) into a two's complement `BitMap` for bitwise ops.
+    Supports element widths 8, 16, 32, and 64 (multiple elements packed per
+    word) and 128 (two words per element).
+
+    Intended for converting sign-magnitude integers (e.g. `MPInt._digits`)
+    into a two's complement `BitMap` for bitwise operations.
     """
-    let width = U64(0).bitwidth().usize()
+    let word_bits: USize = 64
     _low = 0
     _high = n_bits
     _shift = 0
-    let n_words = (n_bits + (width - 1)) / width
+    let n_words = (n_bits + (word_bits - 1)) / word_bits
     _bits = Array[U64].init(0, n_words)
-    for j in Range(0, n_words) do
-      var v: U64 = 0
-      for k in Range(0, 4) do
-        let idx = (j * 4) + k
-        if idx < digits.size() then
-          try v = v or (digits(idx)?.u64() << (k * 16).u64()) end
+
+    let e_any: Any val = E.from[U8](0)
+    let elem_bits: USize = match e_any
+      | let _: U8   => 8
+      | let _: U16  => 16
+      | let _: U32  => 32
+      | let _: U64  => 64
+      | let _: U128 => 128
+      | let _: USize => ifdef ilp32 then 32 else 64 end
+      else 64
+      end
+    if elem_bits <= word_bits then
+      // Pack multiple elements per U64 word.
+      let elems_per_word = word_bits / elem_bits
+      for j in Range(0, n_words) do
+        var v: U64 = 0
+        for k in Range(0, elems_per_word) do
+          let idx = (j * elems_per_word) + k
+          if idx < digits.size() then
+            try v = v or (digits(idx)?.u64() << (k * elem_bits).u64()) end
+          end
+        end
+        try _bits(j)? = v end
+      end
+    else
+      // U128: two U64 words per element, low word first.
+      for j in Range(0, digits.size()) do
+        try
+          let v = digits(j)?.u128()
+          if (j * 2) < n_words then
+            try _bits(j * 2)? = v.u64() end
+          end
+          if ((j * 2) + 1) < n_words then
+            try _bits((j * 2) + 1)? = (v >> 64).u64() end
+          end
         end
       end
-      try _bits(j)? = v end
     end
 
 
@@ -241,9 +274,9 @@ class BitMap is Stringable
     """
     try
       ifdef debug then
-        Assert(offset < _bits.size(),
-              "[BitMap._get_item] Can't access element at index " + offset.string() +
-              " (size=" + _bits.size().string() + ")", true)?
+        (offset < _bits.size()) or
+          Fail(Format("[BitMap._get_item] Can't access element at index {} (size={})",
+                      [offset; _bits.size()]))
       end
       _bits(offset)?
     else
@@ -264,9 +297,9 @@ class BitMap is Stringable
     """
     try
       ifdef debug then
-        Assert(offset < _bits.size(),
-              "[BitMap._set_item] Can't access element at index " + offset.string() +
-              " (size=" + _bits.size().string() + ")", true)?
+        (offset < _bits.size()) or
+          Fail(Format("[BitMap._set_item] Can't access element at index {} (size={})",
+                      [offset; _bits.size()]))
       end
       _bits(offset)? = value
     else
@@ -298,11 +331,9 @@ class BitMap is Stringable
     """
     try
       ifdef debug then
-        Assert(offset < _bits.size(),
-              "[BitMap._get] Can't get bit at offset = " + offset.string() +
-              ", pos = " + pos.string() + ", index = " +
-              ((offset * U64(0).bitwidth().usize()) + pos + _low).string(),
-              true)?
+        (offset < _bits.size()) or
+          Fail(Format("[BitMap._get] Can't get bit at offset = {}, pos = {}, index = {}",
+                      [offset; pos; ((offset * U64(0).bitwidth().usize()) + pos + _low)]))
       end
       (_bits(offset)? and (1 << pos).u64()) != 0
     else
@@ -327,11 +358,9 @@ class BitMap is Stringable
     """
     try
       ifdef debug then
-        Assert(offset < _bits.size(),
-              "[BitMap._set] Can't set bit at offset = " + offset.string() +
-              ", pos = " + pos.string() + ", index = " +
-              ((offset * U64(0).bitwidth().usize()) + pos + _low).string(),
-              true)?
+        (offset < _bits.size()) or
+          Fail(Format("[BitMap._set] Can't set bit at offset = {}, pos = {}, index = {}",
+                      [offset; pos; ((offset * U64(0).bitwidth().usize()) + pos + _low)]))
       end
             
       let old_value = _get(offset, pos)
@@ -346,7 +375,7 @@ class BitMap is Stringable
     end
 
 
-  fun ref _ensure(low: USize, high: USize) ? =>
+  fun ref _ensure(low: USize, high: USize) =>
     """
     Ensure that the interval `[low, high)` is between the bounds of the `BitMap`
     interval `[_low, _high)`. If that's not the case, then the bounds are
@@ -356,10 +385,9 @@ class BitMap is Stringable
     when in release mode.
     """
     ifdef debug then
-      Assert(low <= high,
-            "[BitMap._ensure] Low (" + low.string() +") must be lower or equal than high (" +
-            high.string() + ")",
-            true)?
+      (low <= high) or
+        Debug(Format("[BitMap._ensure] Low ({}) must be lower or equal than high ({})",
+            [low; high]))
     end
 
     // Empty set has always its bounds included in anything
@@ -380,7 +408,6 @@ class BitMap is Stringable
     let needed_size = (((_high - 1) / width) + 1) - (_low / width)
     let new_shift = _low / width
     if (needed_size > current_size) or (new_shift != _shift) then
-      //Debug("INFO [BitMap._ensure] Extend _bits array from " + current_size.string() + " to " + needed_size.string() + "; space = " + current_space.string())
       let shift_delta = _shift - new_shift
       if shift_delta > 0 then
         // Shifting right: copy to temp first to avoid overlap issues with memcpy
@@ -635,9 +662,8 @@ class BitMap is Stringable
     increased if necessary. It returns the previous value of the bit at that index
     in the set.
     """
-    try
-      _ensure(index, index + 1)?
-    end
+    _ensure(index, index + 1)
+
     let offset = (index / U64(0).bitwidth().usize()) - _shift   // The index in the array
     let pos = index % U64(0).bitwidth().usize()                 // The position within the element of the array
     _set(offset, pos, true)
@@ -650,9 +676,8 @@ class BitMap is Stringable
     if necessary. It returns the previous value of the bit at that index in the
     set.
     """
-    try
-      _ensure(index, index + 1)?
-    end
+    _ensure(index, index + 1)
+    
     let offset = (index / U64(0).bitwidth().usize()) - _shift   // The index in the array
     let pos = index % U64(0).bitwidth().usize()                 // The position within the element of the array
     _set(offset, pos, false)
@@ -663,9 +688,8 @@ class BitMap is Stringable
     Flips the value of the bit at `index`. If the bit was `true` (resp. `false`),
     make it `false` (resp. `true`). Returns the old value of the bit.
     """
-    try
-      _ensure(index, index + 1)?
-    end
+    _ensure(index, index + 1)
+    
     let offset = (index / U64(0).bitwidth().usize()) - _shift   // The index in the array
     let pos = index % U64(0).bitwidth().usize()                 // The position within the element of the array
     _set(offset, pos, not _get(offset, pos))
@@ -703,9 +727,7 @@ class BitMap is Stringable
     end
 
     // Check that we are withing the bounds
-    try
-      _ensure(from, to)?
-    end
+    _ensure(from, to)
 
     let width = U64(0).bitwidth().usize()
     let from_offset = (from / width) - _shift   // The index in the array
@@ -1031,9 +1053,8 @@ class BitMap is Stringable
 
     The bits interval of the result is `[_low.min(that._low), _high.max(that._high))`.
     """
-    try
-      _ensure(that._low, that._high)?
-    end
+    _ensure(that._low, that._high)
+
     // After _ensure, self covers that's range, so self._shift <= that._shift.
     let delta = that._shift - _shift
     for offset in Range(0, that._size()) do
@@ -1063,9 +1084,8 @@ class BitMap is Stringable
 
     The bits interval of the result is `[_low.min(that._low), _high.max(that._high))`.
     """
-    try
-      _ensure(that._low, that._high)?
-    end
+    _ensure(that._low, that._high)
+
     // After _ensure, self covers that's range, so self._shift <= that._shift.
     let delta = that._shift - _shift
     for offset in Range(0, that._size()) do
@@ -1087,18 +1107,54 @@ class BitMap is Stringable
     result.xor_in_place(that)
 
 
-  fun to_u16_array(n_digits: USize): Array[U16] val =>
+  fun to_array[E: (UnsignedInteger[E] & Any val)](n_elems: USize): Array[E] val =>
     """
-    Extract `n_digits` U16 values from this `BitMap` (assumes `_low = 0`).
-    Each U64 word holds four U16 digits in little-endian order. Intended for
+    Extract `n_elems` values of type `E` from this `BitMap` (assumes `_low = 0`).
+    Elements are unpacked from U64 words in little-endian order. Intended for
     converting a two's complement `BitMap` back to a sign-magnitude digit array
     (e.g. `MPInt._digits`).
+
+    Supports element widths 8, 16, 32, and 64 (multiple elements per word) and
+    128 (two words per element).
     """
+    let word_bits: USize = 64
+    let e_any: Any val = E.from[U8](0)
+    let elem_bits: USize = match e_any
+      | let _: U8   => 8
+      | let _: U16  => 16
+      | let _: U32  => 32
+      | let _: U64  => 64
+      | let _: U128 => 128
+      | let _: USize => ifdef ilp32 then 32 else 64 end
+      else 64
+      end
     recover val
-      let res = Array[U16](n_digits)
-      for i in Range(0, n_digits) do
-        let word = _get_item(i / 4)
-        res.push(((word >> ((i % 4) * 16).u64()) and 0xFFFF).u16())
+      let res = Array[E](n_elems)
+      if elem_bits <= word_bits then
+        let elems_per_word = word_bits / elem_bits
+        let mask: U64 =
+          if elem_bits == word_bits then
+            U64.max_value()
+          else
+            (U64(1) << elem_bits.u64()) - 1
+          end
+        for i in Range(0, n_elems) do
+          let word = _get_item(i / elems_per_word)
+          let shift = ((i % elems_per_word) * elem_bits).u64()
+          res.push(E.from[U64]((word >> shift) and mask))
+        end
+      else
+        // U128: two U64 words per element.
+        for i in Range(0, n_elems) do
+          let lo = _get_item(i * 2).u128()
+          let hi =
+            if ((i * 2) + 1) < _size() then
+              _get_item((i * 2) + 1).u128()
+            else
+              U128(0)
+            end
+          res.push(E.from[U128](lo or (hi << 64)))
+        end
       end
       res
     end
@@ -1265,7 +1321,7 @@ class BitMap is Stringable
       ((_size() + _shift) * U64(0).bitwidth().usize()) +  // U64 has 64 bits
       ((_size() + _shift) * 8)                            // U64 needs 8 '_' separators
     var result = recover iso String(needed_size) end
-    result = result + "0b"
+    result.append("0b")
     var leading = true
     for i in Range(_size() - 1, -1, -1) do
       // The Range is valid even if _size() == 0
@@ -1273,11 +1329,11 @@ class BitMap is Stringable
       let v = _get_item(i)
       for j in Range[U64](56, -8, -8) do
         let x = (v >> j).u8()
-        result = result + "_" + Format.int[U8](x, FormatBinaryBare where prec = 8, width = 8)
+        result.append(Format("_{:08b}", x))
       end
     end
     for k in Range(0, _shift) do
-      result = result + "_00000000_00000000_00000000_00000000_00000000_00000000_00000000_00000000"
+      result.append("_00000000_00000000_00000000_00000000_00000000_00000000_00000000_00000000")
     end
     result
 
@@ -1302,9 +1358,6 @@ class BitMap is Stringable
       h.assert_true("0b_00001010_00111100" == bs.formatted_string(true, true))
       h.assert_true("101000111100" == bs.formatted_string(true, true, false)
     ```
-
-    TODO: Should we use [FormatSpec](https://stdlib.ponylang.io/format-FormatBinary/)
-    instead of `Bool` parameters?
     """
     // The `needed_size` can be larger than needed.
     let needed_size = if prefix then 2 else 0 end +             // 0b prefix
@@ -1317,7 +1370,7 @@ class BitMap is Stringable
 
     // Add binary prefix if requested
     if prefix then
-      result = result + "0b"
+      result.append("0b")
       first = false
     end
 
@@ -1337,14 +1390,14 @@ class BitMap is Stringable
 
         // Add separator if requested. But don't start with separator
         if separator and (not first) then
-          result = result + "_"
+          result.push('_')
         end
 
         // Suppress leading 0
         if short and leading then
-          result = result + Format.int[U8](x, FormatBinaryBare)
+          result.append(Format("{:b}", x))
         else
-          result = result + Format.int[U8](x, FormatBinaryBare where prec = 8, width = 8)
+          result.append(Format("{:08b}", x))
         end
         first = false
       end
@@ -1352,9 +1405,9 @@ class BitMap is Stringable
     if result != "0b" then
       for k in Range(0, _shift) do
         if separator then
-          result = result + "_00000000_00000000_00000000_00000000_00000000_00000000_00000000_00000000"
+          result.append("_00000000_00000000_00000000_00000000_00000000_00000000_00000000_00000000")
         else
-          result = result + "0000000000000000000000000000000000000000000000000000000000000000"
+          result.append("0000000000000000000000000000000000000000000000000000000000000000")
         end
       end
     end
@@ -1371,7 +1424,7 @@ class BitMap is Stringable
     
     Here is an example of a dump of a small bitset.
     ```pony
-      "[as U64: 0x0A3C; 0xF602]"
+      "[as U64: 0xBA630A3C; 0x917EF602]"
     ```
     """
     let needed_size = 10 +                                // [as U64: and ]
@@ -1382,35 +1435,35 @@ class BitMap is Stringable
       (((_size() + _shift) % 10 ) * 2)                    // Line feeds
     var result = recover iso String(needed_size) end
 
-    result = result + "[as U64: "
+    result.append("[as U64: ")
     var count: ISize = 0
     for i in Range(_size() - 1, -1, -1) do
       // The Range is valid even if _size() == 0
-      result = result + Format.int[U64](_get_item(i), FormatHex where prec = 8, width = 10)
+      result.append(Format("{:#010x}", _get_item(i)))
       if i != 0 then
-        result = result + "; "
+        result.append("; ")
       end
       // Line feed every 10 elements
       count = (count + 1) % 10
       if (count == 0) or (i == -1) then
-        result = result + "\n"
+        result.push('\n')
       end
     end
 
     for k in Range(0, _shift) do
       if k != (_shift - 1) then
-        result = result + "0x0000000000000000; "
+        result.append("0x0000000000000000; ")
       else
-        result = result + "0x0000000000000000"
+        result.append("0x0000000000000000")
       end
       // Line feed every 10 elements
       count = (count + 1) % 10
       if (count == 0) or (k == (_shift - 1)) then
-        result = result + "\n"
+        result.push('\n')
       end
     end
 
-    result = result + "]"
+    result.push(']')
     consume result
 
 
@@ -1564,9 +1617,7 @@ class BitMap is Stringable
     elseif width == I128(0).bitwidth().isize() then
       return i128().isize()
     else
-      try
-        Assert(false, "[BitMap.isize] Can't convert to ISize", true)?
-      end
+      Fail("[BitMap.isize] Can't convert to ISize")
       return 0
     end
 
@@ -1597,9 +1648,7 @@ class BitMap is Stringable
     elseif width == I128(0).bitwidth().ilong() then
       return i128().ilong()
     else
-      try
-        Assert(false, "[BitMap.ilong] Can't convert to ILong", true)?
-      end
+      Fail("[BitMap.ilong] Can't convert to ILong")
       return 0
     end
 
@@ -1704,9 +1753,7 @@ class BitMap is Stringable
     elseif width == U128(0).bitwidth().usize() then
       return u128().usize()
     else
-      try
-        Assert(false, "[BitMap.usize] Can't convert to USize", true)?
-      end
+      Fail("[BitMap.usize] Can't convert to USize")
       return 0
     end
 
@@ -1730,9 +1777,7 @@ class BitMap is Stringable
     elseif width == I128(0).bitwidth().ulong() then
       return i128().ulong()
     else
-      try
-        Assert(false, "[BitMap.ulong] Can't convert to ULong", true)?
-      end
+      Fail("[BitMap.ulong] Can't convert to ULong")
       return 0
     end
 

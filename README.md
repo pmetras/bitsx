@@ -82,6 +82,7 @@ Numerous tests validate each methods.
 
 ## TODO and future improvements
 
+[ ] Implement `Formattable`.
 [ ] Add `width` parameter to formated_string.
 [ ] Replace descending `Range` by `Reverse`, better fit for `USize`? Impact with
     new `Range` RFC?

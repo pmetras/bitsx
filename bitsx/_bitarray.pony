@@ -3,6 +3,8 @@ use "debug"
 use "../algorithmsx"
 use "../collectionsx"
 use "../assertx"
+use "../formatx"
+
 
 class ref _BitArray
   """
@@ -55,18 +57,14 @@ class ref _BitArray
     when in release mode.
     """
     ifdef debug then
-      try
-        Assert((index >= _Bits.get_index(_base, 0)) and
-              (index < _Bits.get_index(_base + 1, 0)),
-              "[_BitArray._ensure] Can't access bit with index " + index.string() +
-              " in _BitArray interval [" + _Bits.get_index(_base, 0).string() + ", " +
-              _Bits.get_index(_base + 1, 0).string() + "). Check the code...",
-              true)?
+      ((index >= _Bits.get_index(_base, 0)) and (index < _Bits.get_index(_base + 1, 0))) or
+        Fail(Format("[_BitArray._ensure] Can't access bit with index {index}" +
+                    " in _BitArray interval [{}, {}). Check the code...",
+                    [index; _Bits.get_index(_base, 0); _Bits.get_index(_base + 1, 0)]))
 
-        Assert(size() < _Bits.bitrange_min_capacity(),
-              "[_BitArray._ensure] The _BitArray is over-capacity and the container" +
-              " must be transformed to another type")?
-      end
+      (size() < _Bits.bitrange_min_capacity()) or
+        Fail("[_BitArray._ensure] The _BitArray is over-capacity and the container" +
+             " must be transformed to another type")
     end
 
 
