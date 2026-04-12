@@ -6,7 +6,7 @@ use "../assertx"
 use "../formatx"
 
 
-class BitMap is Stringable
+class BitMap is (Stringable & Formattable)
   """
   A `BitMap` is a dynamic array of bits.
   """
@@ -1302,39 +1302,46 @@ class BitMap is Stringable
     Returns a string representation of the `BitMap`. It is a *long*
     [Big-endian](https://en.wikipedia.org/wiki/Endianness)
     string of `0` and `1`, with the less significant bit (index = 0) on the right
-    of the string. A `_` separates each block of 8 bits. The `0b` binary prefix
-    is present. Note that we place a separator just after the binary prefix and
-    the string representation starts with "0b_".
+    of the string. The `0b` binary prefix is present.
     
-    The string representation displays the `BitMap` according to its internal
-    capacity with eventually leading 0s. It means that multiple of 64 bits are
-    always displayed in the resulting string.
+    The string representation displays all the bits of `BitMap` in the range
+    [0, high). It means that leading `0` are representative and that if `s`
+    is a string that is a valid binary, the `from_string + string` call is
+    idempotent:
 
-    See `formatted_string` or `hex_dump` for other string representations.
-
-    Here is a *short* example of a `BitMap` representation as string. 
     ```pony
-      "0b_00000000_00000000_00000000_00000000_00000000_00000000_00001010_00111100"
+    let st = BitMap.from_string(s)?.string()
+    BitMap.from_string(st)?.string() = st
+    ```
+
+    or for any `bm: BitMap`: `from_string(bm.string())?.string() == bm.string()`.
+
+    See [`format](#format), [`formatted_string`](#formatted_string) or
+    [`hex_dump`](#hex_dump) for other string representations.
+
+    Here is an example of a `BitMap` representation as string. 
+    ```pony
+      "0b0000101000111100"
     ```
     """
-    let needed_size = 2 +                                 // 0b prefix
-      ((_size() + _shift) * U64(0).bitwidth().usize()) +  // U64 has 64 bits
-      ((_size() + _shift) * 8)                            // U64 needs 8 '_' separators
-    var result = recover iso String(needed_size) end
+    // Output exactly `_high` bits so that `from_string` round-trips correctly:
+    // `from_string` sets `_high` to the number of characters after "0b",
+    // so we trim `(n + _shift) * 64 - _high` leading characters from the raw bit string.
+    let n = _size()
+    let total_bits = (n + _shift) * 64
+    let skip = total_bits - _high   // leading bits to omit
+    var result = recover iso String(2 + _high) end
     result.append("0b")
-    var leading = true
-    for i in Range(_size() - 1, -1, -1) do
-      // The Range is valid even if _size() == 0
-      // We go by decreasing index in order to have Big-endian representation.
-      let v = _get_item(i)
-      for j in Range[U64](56, -8, -8) do
-        let x = (v >> j).u8()
-        result.append(Format("_{:08b}", x))
-      end
+    // Build the raw full-width bit string, then append only the suffix from `skip` onward.
+    var raw = recover iso String(total_bits) end
+    for wi in Range(0, n) do
+      let v = _get_item(n - 1 - wi)
+      raw.append(Format("{:064b}", v))
     end
-    for k in Range(0, _shift) do
-      result.append("_00000000_00000000_00000000_00000000_00000000_00000000_00000000_00000000")
+    for _ in Range(0, _shift) do
+      raw.append("0000000000000000000000000000000000000000000000000000000000000000")
     end
+    result.append(raw.substring(skip.isize()))
     result
 
 
@@ -1358,52 +1365,62 @@ class BitMap is Stringable
       h.assert_true("0b_00001010_00111100" == bs.formatted_string(true, true))
       h.assert_true("101000111100" == bs.formatted_string(true, true, false)
     ```
+
+    See also [`format`](#format)
     """
-    // The `needed_size` can be larger than needed.
-    let needed_size = if prefix then 2 else 0 end +             // 0b prefix
-      ((_size() + _shift) * U64(0).bitwidth().usize()) +        // U64 has 64 bits
-      if separator then ((_size() + _shift) * 8) else 0 end     // U64 needs 8 '_' separators
+    let n = _size()
+    // Upper bound on output size (may overestimate when short=true strips leading bytes).
+    let needed_size =
+      (if prefix then 2 else 0 end) +
+      ((n + _shift) * 64) +
+      (if separator then (n + _shift) * 8 else 0 end)
     var result = recover iso String(needed_size) end
 
-    var leading = true    // Have we seen leading 0s?
-    var first = true      // Is it the first character emitted
+    var leading = true   // Still skipping non-significant leading zero bytes?
+    // `after_first` tracks whether at least one separator-eligible character
+    // (prefix or digit byte) has been emitted, so that separators are placed
+    // correctly: `"0b_01000111"` not `"0b01000111_"`.
+    var after_first = false
+    var any_digits = false  // Any digit byte emitted (controls shift padding)?
 
-    // Add binary prefix if requested
     if prefix then
       result.append("0b")
-      first = false
+      after_first = true
     end
 
-    for i in Range(_size() - 1, -1, -1) do
-      // The Range is valid even if _size() == 0
-      // We go by decreasing index in order to have Big-endian representation.
-      let v = _get_item(i)
-      for j in Range[U64](U64(0).bitwidth() - 8, -8, -8) do
-        let x = (v >> j).u8()
+    // Emit words from most-significant to least-significant (big-endian).
+    // Count up and map index wi to word (n - 1 - wi) to avoid a descending
+    // Range over an unsigned type.
+    for wi in Range(0, n) do
+      let v = _get_item(n - 1 - wi)
+      // Emit most-significant byte first (byte 7 down to byte 0).
+      for bi in Range(0, 8) do
+        let x = (v >> ((7 - bi).u64() * 8)).u8()
 
-        // Add non-significant leading 0 only with long representation
+        // In short mode, skip leading all-zero bytes.
         if (x == 0) and short and leading then
           continue
-        else
-          leading = false
         end
+        leading = false
 
-        // Add separator if requested. But don't start with separator
-        if separator and (not first) then
+        // Separator before every byte except the very first eligible character.
+        if separator and after_first then
           result.push('_')
         end
 
-        // Suppress leading 0
-        if short and leading then
-          result.append(Format("{:b}", x))
-        else
-          result.append(Format("{:08b}", x))
+        // Write the 8 bits of this byte directly, MSB first.
+        for k in Range(0, 8) do
+          result.push('0' + ((x >> (7 - k).u8()) and 1))
         end
-        first = false
+        after_first = true
+        any_digits = true
       end
     end
-    if result != "0b" then
-      for k in Range(0, _shift) do
+
+    // Append padding words for any words below _shift, but only when at
+    // least one digit byte was emitted.
+    if any_digits then
+      for _ in Range(0, _shift) do
         if separator then
           result.append("_00000000_00000000_00000000_00000000_00000000_00000000_00000000_00000000")
         else
@@ -1412,6 +1429,219 @@ class BitMap is Stringable
       end
     end
     result
+  
+
+  fun format(spec: String = "#0_b"): String =>
+    """
+    Format the bitmap using the `Formattable` specification `spec`.
+    The default is to use binary with `0b` prefix.
+
+    ```BNF
+    format_spec ::= [options][width_and_precision][type]
+    options ::= [[fill]align]["#"]["0"]
+    fill ::= <any character>
+    align ::= "<" | ">" | "=" | "^"
+    width_and_precision ::= [width_with_grouping][precision_with_grouping]
+    width_with_grouping ::= [width][grouping]
+    precision_with_grouping ::= "." [precision][grouping] | "." grouping
+    width ::= digit+
+    precision ::= digit+
+    grouping ::= "_"
+    type ::= "b" | "o" | "x" | "X"
+    ```
+
+    **Fill**: If a valid align value is specified, it can be preceded by a fill
+    character that can be any character and defaults to a space if omitted.
+
+    **Alignment**:
+
+    * `'<'`: Forces the field to be left-aligned within the available space (this is
+    the default for most objects).
+    * `'>'`: Forces the field to be right-aligned within the available space (this
+    is the default for numbers).
+    * `'='`: Forces the padding to be placed after the sign (if any) but before the
+    digits. This is used for printing fields in the form '+000000120'. This
+    alignment option is only valid for numeric types. It becomes the default for
+    numbers when '0' immediately precedes the field width.
+    * `'^'`: Forces the field to be centered within the available space.
+
+    Note that unless a minimum field width is defined, the field width will always
+    be the same size as the data to fill it, so that the alignment option has no
+    meaning in this case.
+
+    `'#'`: Add `0b` prefix.
+
+    **Grouping**: `'_'`: Add underscore every 4 digits.
+    
+    **Type**: Determines how the data must be presented.
+
+    * `'b'`: Binary format. The default. Outputs the number in base 2.
+    * `'x'`: Hex format. Outputs the number in base 16, using lower-case letters
+    for the digits above 9.
+    * `'X'`: Hex format. Outputs the number in base 16, using upper-case letters
+    for the digits above 9. In case `'#'` is specified, the prefix '0x' will be
+    upper-cased to '0X' as well.
+    """
+    // TODO Support decimal representation
+    let fspec = FormatSpec(spec)
+
+    let tc = fspec.type_char
+    let upper = tc == 'X'
+
+    let n = _size()
+    let is_hex = (tc == 'x') or (tc == 'X')
+    // Number of output chars representing exactly `_high` significant bits.
+    // For binary: one char per bit.  For hex: one char per nibble, rounded up.
+    let high_chars: USize = if is_hex then (_high + 3) / 4 else _high end
+    let raw_digits_base: String val = recover
+      if is_hex then
+        // For hex, each byte = 2 chars; skip is always a multiple of 2.
+        // Total hex chars = (n + _shift) * 16 (each 64-bit word = 16 nibbles).
+        let total_chars = (n + _shift) * 16
+        let skip = total_chars - high_chars  // always even
+        var s = String(high_chars)
+        let base: U8 = if tc == 'x' then 'a' else 'A' end
+        
+        for wi in Range(0, n) do
+          let v = _get_item(n - 1 - wi)
+          // Emit most-significant byte first; each byte contributes 2 hex chars.
+          for bi in Range(0, 8) do
+            let byte_pos = (wi * 16) + (bi * 2)  // char offset from MSB of output
+            if byte_pos >= skip then
+              let x = (v >> ((7 - bi).u64() * 8)).u8()
+              let hi: U8 = (x >> 4) and 0x0f
+              let lo: U8 = x and 0x0f
+              s.push(if hi < 10 then '0' + hi else (base - 10) + hi end)
+              s.push(if lo < 10 then '0' + lo else (base - 10) + lo end)
+            end
+          end
+        end
+        for _ in Range(0, _shift) do
+          s.append("0000000000000000")
+        end
+        s
+      else
+        // For binary, use Format per word then trim with substring.
+        // This handles non-byte-aligned _high values correctly.
+        let total_chars = (n + _shift) * 64
+        let skip = total_chars - high_chars
+        var s = String(total_chars)
+        for wi in Range(0, n) do
+          s.append(Format("{:064b}", _get_item(n - 1 - wi)))
+        end
+        for _ in Range(0, _shift) do
+          s.append("0000000000000000000000000000000000000000000000000000000000000000")
+        end
+        s.substring(skip.isize())
+      end
+    end
+
+    // Precision on integers: zero-pad to at least `precision` digits.
+    let raw_digits: String val = match fspec.precision
+      | let p: USize if raw_digits_base.size() < p =>
+        recover
+          let s = String(p)
+          for k in Range(raw_digits_base.size(), p) do
+            s.push('0')
+          end
+          s.append(raw_digits_base)
+          s
+        end
+      else
+        raw_digits_base
+      end
+
+    let digits: String val = match fspec.grouping
+      | let _: U8 =>
+        let group_size: USize = 4
+        _apply_grouping(raw_digits, '_', group_size)
+      else
+        raw_digits
+      end
+
+    let prefix: String = if fspec.hash then
+        if (tc == 'x')then
+          "0x"
+        elseif (tc == 'X') then
+          "0X"
+        else
+          "0b"
+        end
+      else
+        ""
+      end
+    let fill_char: U32 = if fspec.zero then U32('0') else fspec.fill end
+    let fill_str: String val = String.from_utf32(fill_char)
+
+    let content_size = prefix.size() + digits.size()
+    let width = fspec.width
+
+    if content_size >= width then
+      return recover
+        let res = String(content_size)
+        res.append(prefix)
+        res.append(digits)
+        res
+      end
+    end
+
+    let pad = width - content_size
+
+    recover
+      let res = String(width)
+      // Append `n` copies of the fill character to `res`.
+      let do_fill = if fill_char <= 127 then
+          let b = fill_char.u8()
+          {(r: String ref, n: USize) => for _ in Range(0, n) do r.push(b) end}
+        else
+          {(r: String ref, n: USize) => for _ in Range(0, n) do r.append(fill_str) end}
+        end
+      match fspec.align
+      | AlignLeft =>
+        res.append(prefix)
+        res.append(digits)
+        do_fill(res, pad)
+      | AlignNumeric =>
+        res.append(prefix)
+        do_fill(res, pad)
+        res.append(digits)
+      | AlignCenter =>
+        let before = pad / 2
+        let after = pad - before
+        do_fill(res, before)
+        res.append(prefix)
+        res.append(digits)
+        do_fill(res, after)
+      else
+        do_fill(res, pad)
+        res.append(prefix)
+        res.append(digits)
+      end
+      res
+    end
+
+
+  fun _apply_grouping(digits: String val, sep: U8, group_size: USize): String val =>
+    """
+    Insert `sep` every `group_size` digits counting from the right.
+    Returns `digits` unchanged when it is not long enough to need a separator.
+    """
+    if digits.size() <= group_size then
+      return digits
+    end
+
+    let n = digits.size()
+    let num_seps = (n - 1) / group_size
+    recover
+      let res = String(n + num_seps)
+      for i in Range(0, n) do
+        if (i > 0) and (((n - i) % group_size) == 0) then
+          res.push(sep)
+        end
+        try res.push(digits(i)?) end
+      end
+      res
+    end
 
 
   fun hex_dump(): String iso^ =>

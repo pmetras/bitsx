@@ -46,6 +46,7 @@ primitive BitMapTests
     test(_TestCompactFull)
     test(_TestApplyOutOfBounds)
     test(_TestFromStringEdge)
+    test(_TestFormat)
 
 
 class iso _TestOne is UnitTest
@@ -150,7 +151,7 @@ class iso _TestMisc is UnitTest
     "bits/bitmap/Miscellaneous functions"
 
   fun apply(h: TestHelper) =>
-    let rand = Rand(Time.millis())
+    let rand = Rand
     let r1 = rand.u16().usize()
     let r2 = rand.u16().usize()
     let low = r1.min(r2)
@@ -215,7 +216,7 @@ class iso _TestString is UnitTest
     "bits/bitmap/String representations"
 
   fun apply(h: TestHelper) =>
-    let s = "0b_11000111_10010100_10010010_00100001_01110101_10101010_01000100_10001000_11111001"
+    let s = "0b_01000111_10010100_10010010_00100001_01110101_10101010_01000100_10001000_11111001"
     let bs = try
       BitMap.from_string(s) ?
     else
@@ -224,21 +225,21 @@ class iso _TestString is UnitTest
 
     h.assert_false(bs.is_empty())
 
-    // The expected result has 128 bits
-    let s_default = "0b_00000000_00000000_00000000_00000000_00000000_00000000_00000000_11000111_10010100_10010010_00100001_01110101_10101010_01000100_10001000_11111001"
+    // string() outputs exactly _high bits (72 here), so the round-trip is idempotent.
+    let s_default = "0b010001111001010010010010001000010111010110101010010001001000100011111001"
     h.log("String representation")
     h.log("bs = " + bs.string())
     h.assert_true(bs.string() == s_default)
 
     // Variations
-    let s_short_nosep_nopref = "110001111001010010010010001000010111010110101010010001001000100011111001"
-    let s_short_nosep_pref = "0b110001111001010010010010001000010111010110101010010001001000100011111001"
-    let s_short_sep_nopref = "11000111_10010100_10010010_00100001_01110101_10101010_01000100_10001000_11111001"
-    let s_short_sep_pref = "0b_11000111_10010100_10010010_00100001_01110101_10101010_01000100_10001000_11111001"
-    let s_long_nosep_nopref = "00000000000000000000000000000000000000000000000000000000110001111001010010010010001000010111010110101010010001001000100011111001"
-    let s_long_nosep_pref = "0b00000000000000000000000000000000000000000000000000000000110001111001010010010010001000010111010110101010010001001000100011111001"
-    let s_long_sep_nopref = "00000000_00000000_00000000_00000000_00000000_00000000_00000000_11000111_10010100_10010010_00100001_01110101_10101010_01000100_10001000_11111001"
-    let s_long_sep_pref = "0b_00000000_00000000_00000000_00000000_00000000_00000000_00000000_11000111_10010100_10010010_00100001_01110101_10101010_01000100_10001000_11111001"
+    let s_short_nosep_nopref = "010001111001010010010010001000010111010110101010010001001000100011111001"
+    let s_short_nosep_pref = "0b010001111001010010010010001000010111010110101010010001001000100011111001"
+    let s_short_sep_nopref = "01000111_10010100_10010010_00100001_01110101_10101010_01000100_10001000_11111001"
+    let s_short_sep_pref = "0b_01000111_10010100_10010010_00100001_01110101_10101010_01000100_10001000_11111001"
+    let s_long_nosep_nopref = "00000000000000000000000000000000000000000000000000000000010001111001010010010010001000010111010110101010010001001000100011111001"
+    let s_long_nosep_pref = "0b00000000000000000000000000000000000000000000000000000000010001111001010010010010001000010111010110101010010001001000100011111001"
+    let s_long_sep_nopref = "00000000_00000000_00000000_00000000_00000000_00000000_00000000_01000111_10010100_10010010_00100001_01110101_10101010_01000100_10001000_11111001"
+    let s_long_sep_pref = "0b_00000000_00000000_00000000_00000000_00000000_00000000_00000000_01000111_10010100_10010010_00100001_01110101_10101010_01000100_10001000_11111001"
 
     h.log("Short representation without separator and prefix")
     h.log(bs.formatted_string(where short = true, separator = false, prefix = false))
@@ -274,7 +275,7 @@ class iso _TestString is UnitTest
     
     // Let's try with a large random bitmap
     let rbs = (
-      let rand = Rand(Time.millis())
+      let rand = Rand
       let set_bits = rand.u16().usize() + 12345
       let tbs = BitMap
       h.log("Generating random BitMap with " + set_bits.string() + " bit sets")
@@ -292,9 +293,8 @@ class iso _TestString is UnitTest
     h.log("Highest bit in random bitmap is " + try rbs.max()?.string() else "UNKNOWN" end)
     h.log("Random rbs = " + rbs.string())
 
-    // Default string representation use binary prefix, leading 0s and separators
-    h.assert_true(rbs.string() == rbs.formatted_string(where short = false, separator = true, prefix = true))
-    h.log("Format rbs = " + rbs.formatted_string(where short = false, separator = true, prefix = true))
+    // string() is idempotent: parsing its output and re-stringifying gives the same result.
+    h.assert_true(try BitMap.from_string(rbs.string())?.string() else "" end == rbs.string())
 
 
 class iso _TestConversion is UnitTest
@@ -1183,17 +1183,13 @@ class iso _TestIterators is UnitTest
     s = ""
     h.assert_true(counter == 0)
     for v in bs1.values(where forward = true, leading_0 = true) do
-      if (counter % 8) == 0 then
-        s = (if v then "1" else "0" end) + (if counter != 0 then "_" else "" end) + s
-      else
-        s = (if v then "1" else "0" end) + s
-      end
+      s = (if v then "1" else "0" end) + s
       counter = counter + 1
     end
-    s = "0b_" + s
+    s = "0b" + s
     h.log("counter = " + counter.string())
-    h.assert_true(s == bs1.string())
-    h.log("bs1 = " + bs1.string())
+    h.assert_true(s == bs1.formatted_string(where short = false, separator = false, prefix = true))
+    h.log("bs1 = " + bs1.formatted_string(where short = false, separator = false, prefix = true))
     h.log("s   = " + s)
 
     for v in bs1.values(where forward = false, leading_0 = true) do
@@ -1417,7 +1413,7 @@ class iso _TestAlgebra is UnitTest
 
   fun apply(h: TestHelper) =>
     h.log("Boolean algebra")
-    let rand = Rand(Time.millis())
+    let rand = Rand
     let low1 = 1234 + (rand.usize() % 567)
     let high1 = low1 + (rand.usize() % 890)
     let bs1 = BitMap(low1, high1)
@@ -2225,3 +2221,81 @@ class iso _TestFromStringEdge is UnitTest
     h.assert_true(bs9.cardinality() == 1)
     h.assert_true(try bs9.min()? == 1 else false end)
 
+    h.log("from_string() + string() idempotence")
+    let rand = Rand
+    for i in Range(0, 100) do
+      // Generate a random-sized bitmap
+      let size: USize = (129 + rand.u8()).usize()
+      let st = String(size + 2)
+      st.append("0b")
+      for j in Range(0, size) do
+        let c = '0' + (rand.u8() % 2)
+        st.push(c)
+      end
+
+      h.log("Generated st=" + st)
+      h.assert_eq[String](try BitMap.from_string(st)?.string() else "" end, st.clone())
+    end
+
+
+class iso _TestFormat is UnitTest
+  """
+  Formatting.
+  """
+  fun name(): String =>
+    "bits/bitmap/format"
+
+  fun apply(h: TestHelper) =>
+    h.log("Default format")
+    // format() outputs exactly _high bits (8 here), with prefix and grouping.
+    let s1 = "0b_1101_0010"
+    h.assert_eq[String](try BitMap.from_string(s1)?.format() else "" end,
+                      "0b1101_0010")
+    h.assert_eq[String](try BitMap.from_string(s1)?.format("#0b") else "" end,
+                      "0b11010010")
+    h.assert_eq[String](try BitMap.from_string(s1)?.format("#0x") else "" end,
+                      "0xd2")
+    h.assert_eq[String](try BitMap.from_string(s1)?.format("#0X") else "" end,
+                      "0XD2")
+
+    let s2 = "0b_1101_0010_1111_0000_0110_1110_0011_0101"
+    h.assert_eq[String](try BitMap.from_string(s2)?.format() else "" end,
+                      "0b1101_0010_1111_0000_0110_1110_0011_0101")
+    h.assert_eq[String](try BitMap.from_string(s2)?.format("#0_b") else "" end,
+                      "0b1101_0010_1111_0000_0110_1110_0011_0101")
+    h.assert_eq[String](try BitMap.from_string(s2)?.format("#0_x") else "" end,
+                      "0xd2f0_6e35")
+    h.assert_eq[String](try BitMap.from_string(s2)?.format("#0_X") else "" end,
+                      "0XD2F0_6E35")
+
+    let rand = Rand
+    for i in Range(0, 10) do
+      // Generate >128-bits bitmap
+      let size: USize = (129 + rand.u8()).usize()
+      let s = String(size + 2)
+      s.append("0b")
+      for j in Range(0, size) do
+        let c = '0' + (rand.u8() % 2)
+        s.push(c)
+      end
+
+      h.log("Generated s=" + s)
+      h.assert_eq[String](try BitMap.from_string(s)?.format("#0b") else "" end, s.clone())
+    end
+
+    for i in Range(0, 10) do
+      // Generate >128-bits bitmap
+      let size: USize = (129 + rand.u8()).usize()
+      let s = String(size + 2 + (size / 4))
+      s.append("0b")
+      for j in Range(0, size) do
+        if ((((size - j) % 4) == 0) and (j != 0)) then
+          s.push('_')
+        end
+        let c = '0' + (rand.u8() % 2)
+        s.push(c)
+      end
+
+      h.log("Generated s=" + s)
+      h.assert_eq[String](try BitMap.from_string(s)?.format("#0_b") else "" end, s.clone())
+    end

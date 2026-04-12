@@ -3,6 +3,7 @@ use "debug"
 use "../algorithmsx"
 use "../collectionsx"
 use "../assertx"
+use "../formatx"
 
 
 type _Container is (_BitArray | _BitRange | _BitRLE)
@@ -207,8 +208,8 @@ class ref BitSet
     let was_present = _containers.get(base) isnt None
     _containers.delete(base)
     Fact(was_present,
-          "[BitSet._delete_container] Container with base=" + base.string() +
-          " not present in collection; can't remove it")?
+         Format("[BitSet._delete_container] Container with base={}" +
+                " not present in collection; can't remove it", base))?
 
 
   fun _get_containers(): this->ArtTree[_Container] =>
