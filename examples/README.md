@@ -52,7 +52,7 @@ One of the reasons for this different profile in resources usage is that the deb
 
 For instance, in `BitMap._get_item`:
 
-```pomy
+```pony
 Assert(offset < _bits.size(),
       "[BitMap._get_item] Can't access element at index " + offset.string() +
       " (size=" + _bits.size().string() + ")", true)?
