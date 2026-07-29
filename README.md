@@ -91,5 +91,5 @@ Numerous tests validate each methods.
 
 ## TODO and future improvements
 
-[ ] Do we want to implement `Formattable` on `BitSet`? If done, the format specifier is not taken into account and the format is fixed. Something like "0b_01001011... (1: 6483; 0: 9831; #: AF346E9B) ...10101100", that gives the MSB and LSB, with the number of bits set and unset, and a hash.
-[ ] Add `width` parameter to formated_string.
+- [ ] Do we want to implement `Formattable` on `BitSet`? If done, the format specifier is not taken into account and the format is fixed. Something like "0b_01001011... (1: 6483; 0: 9831; #: AF346E9B) ...10101100", that gives the MSB and LSB, with the number of bits set and unset, and a hash.
+- [ ] Add `width` parameter to `formated_string`.
