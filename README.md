@@ -76,6 +76,15 @@ actor Main
     env.out.print("d = " + d.string())
 ```
 
+## References
+
+The `docs/` directory contains copies of the research papers behind this implementation:
+
+- [Better bitmap performance with Roaring bitmaps](https://arxiv.org/abs/1402.6407) (arXiv:1402.6407)
+- [Roaring Bitmaps: Implementation of an Optimized Software Library](https://arxiv.org/abs/1709.07821) (arXiv:1709.07821)
+- [Consistently faster and smaller compressed bitmaps with Roaring](https://arxiv.org/abs/1603.06549) (arXiv:1603.06549)
+- [The Adaptive Radix Tree: ARTful Indexing for Main-Memory Databases](https://db.in.tum.de/~leis/papers/ART.pdf) (Leis, Kemper, Neumann)
+
 ## Tests
 
 Numerous tests validate each methods.
